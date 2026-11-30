@@ -255,3 +255,20 @@ describe("createBrowserClient", () => {
     });
   });
 });
+
+describe("createBrowserClient forwardedFor option", () => {
+  beforeEach(() => {
+    createClientSpy.mockClear();
+  });
+
+  it("is not accepted and never wraps fetch", () => {
+    createBrowserClient("http://localhost", "anon-key", {
+      isSingleton: false,
+      // @ts-expect-error forwardedFor is only available on createServerClient
+      forwardedFor: { ip: "203.0.113.7", secretKey: "sb_secret_test" },
+    });
+
+    const passedOptions = createClientSpy.mock.calls[0][2];
+    expect(passedOptions.global.fetch).toBeUndefined();
+  });
+});

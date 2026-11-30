@@ -140,3 +140,27 @@ export type CookieMethodsServer = {
    */
   setAll?: SetAllCookies;
 };
+
+/** @category Types */
+export type ForwardedForOptions = {
+  /**
+   * The end-user's IP address, sent to Supabase Auth in the `Sb-Forwarded-For`
+   * header so that its per-IP rate limits apply to the user instead of to
+   * your server. When `null`, `undefined` or empty, requests are not changed.
+   *
+   * Only pass an address your own infrastructure has verified. Entries in an
+   * incoming `X-Forwarded-For` header can be set by the client, so use the
+   * entry appended by the proxy or edge you trust (often the last one), or a
+   * platform-provided value.
+   */
+  ip: string | null | undefined;
+
+  /**
+   * A secret API key (`sb_secret_...`). Supabase Auth only honors
+   * `Sb-Forwarded-For` on requests made with a secret key. It is sent only on
+   * session refreshes and PKCE code exchanges, never on any other request.
+   *
+   * **Never expose a secret key to the browser.**
+   */
+  secretKey: string;
+};
