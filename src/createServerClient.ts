@@ -6,12 +6,14 @@ import {
 } from "@supabase/supabase-js";
 
 import { applyServerStorage, createStorageFromOptions } from "./cookies";
+import { createForwardedForFetch } from "./forwardedFor";
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
   CookieOptionsWithName,
+  ForwardedForOptions,
 } from "./types";
-import { memoryLocalStorageAdapter } from "./utils/helpers";
+import { isBrowser, memoryLocalStorageAdapter } from "./utils/helpers";
 import { VERSION } from "./version";
 import { warnOnce } from "./warnOnce";
 import { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage";
@@ -34,6 +36,7 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServerDeprecated;
     cookieEncoding?: "raw" | "base64url";
+    forwardedFor?: ForwardedForOptions;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -111,6 +114,7 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer;
     cookieEncoding?: "raw" | "base64url";
+    forwardedFor?: ForwardedForOptions;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -127,6 +131,7 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer | CookieMethodsServerDeprecated;
     cookieEncoding?: "raw" | "base64url";
+    forwardedFor?: ForwardedForOptions;
   },
 ): SupabaseClient<Database, SchemaName> {
   warnIfUsingDeprecatedAuthHelpersPackage();
@@ -143,6 +148,12 @@ export function createServerClient<
     );
   }
 
+  if (options?.forwardedFor && isBrowser()) {
+    throw new Error(
+      "@supabase/ssr: the `forwardedFor` option of createServerClient holds a secret key and must not be used in a browser.",
+    );
+  }
+
   const { storage, getAll, setAll, setItems, removedItems } =
     createStorageFromOptions(
       {
@@ -152,11 +163,23 @@ export function createServerClient<
       true,
     );
 
+  const { forwardedFor, ...clientOptions } = options ?? {};
+
   const client = createClient<Database, SchemaName>(supabaseUrl, supabaseKey, {
     // TODO: resolve type error
-    ...(options as any),
+    ...(clientOptions as any),
     global: {
       ...options?.global,
+      ...(forwardedFor
+        ? {
+            fetch: createForwardedForFetch(
+              supabaseUrl,
+              supabaseKey,
+              forwardedFor,
+              options?.global?.fetch,
+            ),
+          }
+        : null),
       headers: {
         ...options?.global?.headers,
         "X-Client-Info": `supabase-ssr/${VERSION} createServerClient`,

@@ -839,3 +839,228 @@ describe("createServerClient", () => {
     });
   });
 });
+
+describe("createServerClient forwardedFor option", () => {
+  const PUBLISHABLE_KEY = "sb_publishable_test";
+  const SECRET_KEY = "sb_secret_test";
+  const IP = "203.0.113.7";
+
+  function sessionCookies(expired: boolean) {
+    return [
+      {
+        name: "sb-project-ref-auth-token",
+        value:
+          "base64-" +
+          stringToBase64URL(
+            JSON.stringify({
+              token_type: "bearer",
+              access_token: "<access-token>",
+              refresh_token: "<refresh-token>",
+              expires_at: expired
+                ? Math.floor(Date.now() / 1000)
+                : Math.floor(Date.now() / 1000) + 3600,
+              expires_in: expired ? 0 : 3600,
+              user: { id: "<user-id>" },
+            }),
+          ),
+      },
+    ];
+  }
+
+  function mockFetch() {
+    const calls: { url: string; method: string; headers: Headers }[] = [];
+
+    const fetch = async (input: any, init?: any) => {
+      const url = input.toString();
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        headers: new Headers(init?.headers),
+      });
+
+      if (url.includes("/auth/v1/token?grant_type=")) {
+        return new Response(
+          JSON.stringify({
+            expires_in: 3600,
+            expires_at: Math.floor(
+              new Date("2037-01-01T00:00:00Z").getTime() / 1000.0,
+            ),
+            access_token: "<new-access-token>",
+            refresh_token: "<new-refresh-token>",
+            user: { id: "<user-id>" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: "<user-id>" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    return { calls, fetch };
+  }
+
+  function createClient(
+    fetch: ReturnType<typeof mockFetch>["fetch"],
+    {
+      expired = true,
+      forwardedFor,
+    }: {
+      expired?: boolean;
+      forwardedFor?: { ip: string | null; secretKey: string };
+    } = {},
+  ) {
+    return createServerClient(
+      "https://project-ref.supabase.co",
+      PUBLISHABLE_KEY,
+      {
+        cookies: {
+          getAll: () => sessionCookies(expired),
+          setAll: () => {},
+        },
+        global: { fetch },
+        ...(forwardedFor ? { forwardedFor } : null),
+      },
+    );
+  }
+
+  it("sends Sb-Forwarded-For with the secret key on session refreshes", async () => {
+    const { calls, fetch } = mockFetch();
+    const supabase = createClient(fetch, {
+      forwardedFor: { ip: IP, secretKey: SECRET_KEY },
+    });
+
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
+
+    expect(error).toBeNull();
+    expect(session!.access_token).toEqual("<new-access-token>");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(
+      /\/auth\/v1\/token\?grant_type=refresh_token$/,
+    );
+    expect(calls[0].headers.get("apikey")).toEqual(SECRET_KEY);
+    expect(calls[0].headers.get("sb-forwarded-for")).toEqual(IP);
+    expect(calls[0].headers.has("authorization")).toBe(false);
+  });
+
+  it("sends Sb-Forwarded-For with the secret key on PKCE code exchanges", async () => {
+    const { calls, fetch } = mockFetch();
+    const supabase = createServerClient(
+      "https://project-ref.supabase.co",
+      PUBLISHABLE_KEY,
+      {
+        cookies: {
+          getAll: () => [
+            {
+              name: "sb-project-ref-auth-token-code-verifier",
+              value:
+                "base64-" + stringToBase64URL(JSON.stringify("<verifier>")),
+            },
+          ],
+          setAll: () => {},
+        },
+        global: { fetch },
+        forwardedFor: { ip: IP, secretKey: SECRET_KEY },
+      },
+    );
+
+    const { error } = await supabase.auth.exchangeCodeForSession("<code>");
+
+    expect(error).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(/\/auth\/v1\/token\?grant_type=pkce$/);
+    expect(calls[0].headers.get("apikey")).toEqual(SECRET_KEY);
+    expect(calls[0].headers.get("sb-forwarded-for")).toEqual(IP);
+    expect(calls[0].headers.has("authorization")).toBe(false);
+  });
+
+  it("does not change other Auth, PostgREST or password sign-in requests", async () => {
+    const { calls, fetch } = mockFetch();
+    const supabase = createClient(fetch, {
+      expired: false,
+      forwardedFor: { ip: IP, secretKey: SECRET_KEY },
+    });
+
+    await supabase.auth.getUser();
+    await supabase.from("todos").select();
+    await supabase.auth.signInWithPassword({
+      email: "user@example.com",
+      password: "password",
+    });
+
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      "GET https://project-ref.supabase.co/auth/v1/user",
+      "GET https://project-ref.supabase.co/rest/v1/todos?select=*",
+      "POST https://project-ref.supabase.co/auth/v1/token?grant_type=password",
+    ]);
+
+    calls.forEach(({ headers }) => {
+      expect(headers.get("apikey")).toEqual(PUBLISHABLE_KEY);
+      expect(headers.has("sb-forwarded-for")).toBe(false);
+    });
+
+    expect(calls[0].headers.get("authorization")).toEqual(
+      "Bearer <access-token>",
+    );
+    expect(calls[1].headers.get("authorization")).toEqual(
+      "Bearer <access-token>",
+    );
+  });
+
+  it("does not change refresh requests when the option is absent", async () => {
+    const { calls, fetch } = mockFetch();
+    const supabase = createClient(fetch);
+
+    await supabase.auth.getSession();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers.get("apikey")).toEqual(PUBLISHABLE_KEY);
+    expect(calls[0].headers.get("authorization")).toEqual(
+      `Bearer ${PUBLISHABLE_KEY}`,
+    );
+    expect(calls[0].headers.has("sb-forwarded-for")).toBe(false);
+  });
+
+  it("does not change refresh requests when no client IP is known", async () => {
+    const { calls, fetch } = mockFetch();
+    const supabase = createClient(fetch, {
+      forwardedFor: { ip: null, secretKey: SECRET_KEY },
+    });
+
+    await supabase.auth.getSession();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers.get("apikey")).toEqual(PUBLISHABLE_KEY);
+    expect(calls[0].headers.has("sb-forwarded-for")).toBe(false);
+  });
+
+  describe("in a browser", () => {
+    beforeEach(() => {
+      globalThis.window = { document: {} } as any;
+    });
+
+    afterEach(() => {
+      delete (globalThis as any).window;
+    });
+
+    it("throws so the secret key is never used from a browser", () => {
+      expect(() =>
+        createClient(mockFetch().fetch, {
+          forwardedFor: { ip: IP, secretKey: SECRET_KEY },
+        }),
+      ).toThrow(/forwardedFor/);
+    });
+  });
+});
