@@ -4,9 +4,9 @@
 // consumer entry point (createBrowserClient / createServerClient), not at
 // module load time.
 
-export * from "./createBrowserClient";
-export * from "./createServerClient";
-export * from "./types";
-export * from "./utils";
-export { clearAuthCookiesAtScopes } from "./clearAuthCookiesAtScopes";
-export { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage";
+export * from "./createBrowserClient.js";
+export * from "./createServerClient.js";
+export * from "./types.js";
+export * from "./utils/index.js";
+export { clearAuthCookiesAtScopes } from "./clearAuthCookiesAtScopes.js";
+export { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage.js";

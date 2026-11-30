@@ -5,9 +5,24 @@
   "main": "dist/main/index.js",
   "module": "dist/module/index.js",
   "types": "dist/module/index.d.ts",
+  "exports": {
+    ".": {
+      "module": "./dist/module/index.js",
+      "import": {
+        "types": "./dist/module/index.d.ts",
+        "default": "./dist/module/index.js"
+      },
+      "require": {
+        "types": "./dist/main/index.d.ts",
+        "default": "./dist/main/index.js"
+      }
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "sideEffects": false,
   "scripts": {
-    "build": "tsc && tsc -p tsconfig.main.json",
+    "build": "tsc && tsc -p tsconfig.main.json && node -e \"require('fs').writeFileSync('dist/module/package.json', JSON.stringify({ type: 'module', sideEffects: false }))\"",
     "docs": "typedoc",
     "test": "vitest",
     "format": "prettier --write ."

@@ -5,16 +5,16 @@ import {
   SupabaseClientOptions,
 } from "@supabase/supabase-js";
 
-import { applyServerStorage, createStorageFromOptions } from "./cookies";
+import { applyServerStorage, createStorageFromOptions } from "./cookies.js";
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
   CookieOptionsWithName,
-} from "./types";
-import { memoryLocalStorageAdapter } from "./utils/helpers";
-import { VERSION } from "./version";
-import { warnOnce } from "./warnOnce";
-import { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage";
+} from "./types.js";
+import { memoryLocalStorageAdapter } from "./utils/helpers.js";
+import { VERSION } from "./version.js";
+import { warnOnce } from "./warnOnce.js";
+import { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage.js";
 
 /**
  * @deprecated Please specify `getAll` and `setAll` cookie methods instead of
