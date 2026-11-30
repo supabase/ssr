@@ -8,7 +8,7 @@ import {
   isChunkLike,
   stringFromBase64URL,
   stringToBase64URL,
-} from "./utils";
+} from "./utils/index.js";
 
 import type {
   CookieMethodsServer,
@@ -19,7 +19,7 @@ import type {
   CookieOptionsWithName,
   GetAllCookies,
   SetAllCookies,
-} from "./types";
+} from "./types.js";
 
 const BASE64_PREFIX = "base64-";
 

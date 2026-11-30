@@ -1,4 +1,4 @@
-import { CookieOptions } from "../types";
+import { CookieOptions } from "../types.js";
 
 export const DEFAULT_COOKIE_OPTIONS: CookieOptions = {
   path: "/",

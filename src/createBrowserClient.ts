@@ -4,16 +4,16 @@ import {
   SupabaseClientOptions,
 } from "@supabase/supabase-js";
 
-import { createStorageFromOptions } from "./cookies";
+import { createStorageFromOptions } from "./cookies.js";
 import type {
   CookieMethodsBrowser,
   CookieMethodsBrowserDeprecated,
   CookieOptionsWithName,
-} from "./types";
-import { isBrowser, memoryLocalStorageAdapter } from "./utils";
-import { VERSION } from "./version";
-import { warnOnce } from "./warnOnce";
-import { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage";
+} from "./types.js";
+import { isBrowser, memoryLocalStorageAdapter } from "./utils/index.js";
+import { VERSION } from "./version.js";
+import { warnOnce } from "./warnOnce.js";
+import { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage.js";
 
 let cachedBrowserClient: SupabaseClient<any, any, any> | undefined;
 
