@@ -10,6 +10,8 @@ import {
   stringToBase64URL,
 } from "./utils";
 
+import type { AuthChangeEvent } from "@supabase/supabase-js";
+
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
@@ -669,4 +671,50 @@ export async function applyServerStorage(
       Pragma: "no-cache",
     },
   );
+}
+
+/**
+ * Applies the server storage created by {@link createStorageFromOptions} to
+ * cookies whenever the auth client fires an event that changes the session,
+ * if there are changes to write. Shared by the server clients.
+ */
+export function applyServerStorageOnAuthStateChange(
+  auth: {
+    onAuthStateChange: (
+      callback: (event: AuthChangeEvent) => void | Promise<void>,
+    ) => unknown;
+  },
+  state: {
+    getAll: (keyHints: string[]) => ReturnType<GetAllCookies>;
+    setAll: SetAllCookies;
+    setItems: { [name: string]: string };
+    removedItems: { [name: string]: boolean };
+  },
+  options: {
+    cookieEncoding: "raw" | "base64url";
+    cookieOptions?: CookieOptions | null;
+  },
+) {
+  const { setItems, removedItems } = state;
+
+  auth.onAuthStateChange(async (event: AuthChangeEvent) => {
+    // The SIGNED_IN event is fired very often, but we don't need to
+    // apply the storage each time it fires, only if there are changes
+    // that need to be set -- which is if setItems / removeItems have
+    // data.
+    const hasStorageChanges =
+      Object.keys(setItems).length > 0 || Object.keys(removedItems).length > 0;
+
+    if (
+      hasStorageChanges &&
+      (event === "SIGNED_IN" ||
+        event === "TOKEN_REFRESHED" ||
+        event === "USER_UPDATED" ||
+        event === "PASSWORD_RECOVERY" ||
+        event === "SIGNED_OUT" ||
+        event === "MFA_CHALLENGE_VERIFIED")
+    ) {
+      await applyServerStorage(state, options);
+    }
+  });
 }
