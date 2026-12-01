@@ -57,11 +57,47 @@ refresh will fail because the token was already consumed by the first. The
 second request will receive `session: null` until the browser syncs the
 updated cookie from the first response.
 
-The **middleware pattern** mitigates this for the common case: middleware runs
-once per navigation and refreshes the session before the page renders, so
-subsequent requests within the same navigation see a valid token. For parallel
-requests (e.g. parallel `fetch()` calls from the client), handle `null`
-sessions gracefully and retry or re-authenticate as needed.
+The **middleware pattern** mitigates this for the common case: middleware
+refreshes the session before the page renders, so later requests that carry
+the updated cookie see a valid token. For parallel requests (e.g. parallel
+`fetch()` calls from the client), handle `null` sessions gracefully and retry
+or re-authenticate as needed.
+
+In Next.js 16, `middleware.ts` is renamed to `proxy.ts`. The proxy runs once
+per matched request, not once per navigation, and that includes every router
+prefetch. A page with many `<Link>` components can send a burst of prefetch
+requests that all carry the same expired session cookie, so several refreshes
+of the same refresh token can start at once. Next.js also strips the
+`next-router-prefetch` header from the request the proxy receives (see
+[RSC requests and rewrites](https://nextjs.org/docs/app/api-reference/file-conventions/proxy#rsc-requests-and-rewrites)),
+so the proxy code can't tell a prefetch from a navigation. You have two
+options today:
+
+- Keep prefetches out of the proxy with a matcher `missing` rule. The matcher
+  still sees the prefetch headers. Prefetched pages then render with the
+  cookie the browser already has, so a prefetch made while the access token is
+  expired renders without a session until the next navigation refreshes it.
+
+  ```ts
+  // proxy.ts
+  export const config = {
+    matcher: [
+      {
+        source: "/((?!_next/static|_next/image|favicon.ico).*)",
+        missing: [
+          { type: "header", key: "next-router-prefetch" },
+          { type: "header", key: "purpose", value: "prefetch" },
+        ],
+      },
+    ],
+  };
+  ```
+
+- Let the prefetches refresh in parallel and rely on the Auth server's refresh
+  token reuse interval, which returns a valid session to requests that reuse a
+  just-rotated refresh token within the interval (10 seconds by default). A
+  request that arrives after that window fails to refresh and sees
+  `session: null`, as described above.
 
 ### React Router middleware
 
