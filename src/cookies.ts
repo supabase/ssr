@@ -62,7 +62,7 @@ export function isPkceFlowIndexKey(key: string): boolean {
  * old and new generations) and we treat the entry as absent so the SDK does
  * not propagate or re-save the corrupted payload.
  */
-function decodeChunkedCookieValue(value: string): string | null {
+export function decodeChunkedCookieValue(value: string): string | null {
   if (!value.startsWith(BASE64_PREFIX)) {
     return value;
   }
