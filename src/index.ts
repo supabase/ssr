@@ -6,6 +6,7 @@
 
 export * from "./createBrowserClient";
 export * from "./createServerClient";
+export { createCookieStorage, type CookieStorage } from "./createCookieStorage";
 export * from "./types";
 export * from "./utils";
 export { clearAuthCookiesAtScopes } from "./clearAuthCookiesAtScopes";
