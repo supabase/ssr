@@ -204,6 +204,12 @@ export function createStorageFromOptions(
 
       if ("setAll" in cookies) {
         setAll = cookies.setAll!;
+      } else if (isServerClient && "readOnly" in cookies && cookies.readOnly) {
+        setAll = async () => {
+          console.warn(
+            "@supabase/ssr: createServerClient was configured with readOnly: true, but the client needs to set cookies, usually after refreshing an expired session. The new cookies are dropped. Refresh the session in a proxy or middleware that can write cookies before this client reads it.",
+          );
+        };
       } else if (isServerClient) {
         setAll = async () => {
           console.warn(

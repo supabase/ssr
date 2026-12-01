@@ -224,6 +224,38 @@ describe("createStorageFromOptions for createServerClient", () => {
       ]);
     });
 
+    it("should log a readOnly-specific warning when readOnly: true is set", async () => {
+      const { setAll } = createStorageFromOptions(
+        {
+          cookieEncoding: "raw",
+          cookies: {
+            getAll: async () => {
+              return [];
+            },
+            readOnly: true,
+          },
+        },
+        true,
+      );
+
+      await setAll(
+        [
+          {
+            name: "cookie",
+            value: "value",
+            options: { ...DEFAULT_COOKIE_OPTIONS },
+          },
+        ],
+        {},
+      );
+
+      expect(warnings).toEqual([
+        [
+          "@supabase/ssr: createServerClient was configured with readOnly: true, but the client needs to set cookies, usually after refreshing an expired session. The new cookies are dropped. Refresh the session in a proxy or middleware that can write cookies before this client reads it.",
+        ],
+      ]);
+    });
+
     it("should log a warning when only get is configured", async () => {
       const { setAll } = createStorageFromOptions(
         {

@@ -838,4 +838,74 @@ describe("createServerClient", () => {
       expect(customStorageCalls).toEqual([]);
     });
   });
+
+  describe("cookie store passed directly", () => {
+    let warnings: any[][];
+    let warnSpy: any;
+
+    // The shape of a framework cookie store, e.g. Next.js `await cookies()`:
+    // getAll plus its own get / set / delete, but no setAll.
+    class FrameworkCookieStore {
+      getAll() {
+        return [] as { name: string; value: string }[];
+      }
+      get(name: string) {
+        return undefined as { name: string; value: string } | undefined;
+      }
+      set(name: string, value: string) {
+        // no-op
+      }
+      delete(name: string) {
+        // no-op
+      }
+    }
+
+    const isStoreWarning = (args: any[]) =>
+      /looks like a framework cookie store passed directly/.test(args[0]);
+
+    beforeEach(() => {
+      resetWarnOnceForTesting();
+      warnings = [];
+      warnSpy = vi
+        .spyOn(console, "warn")
+        .mockImplementation((...args: any[]) => {
+          warnings.push(args);
+        });
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+    });
+
+    it("warns at construction when cookies has getAll and set but no setAll", () => {
+      createServerClient("https://project-ref.supabase.co", "anon-key", {
+        cookies: new FrameworkCookieStore(),
+      });
+
+      expect(warnings.filter(isStoreWarning)).toHaveLength(1);
+    });
+
+    it("does not warn for getAll and setAll, or for readOnly: true", () => {
+      createServerClient("https://project-ref.supabase.co", "anon-key", {
+        cookies: {
+          getAll() {
+            return [];
+          },
+          setAll() {
+            // no-op
+          },
+        },
+      });
+      createServerClient("https://project-ref.supabase.co", "anon-key", {
+        cookies: {
+          getAll() {
+            return [];
+          },
+          readOnly: true,
+        },
+      });
+
+      expect(warnings.filter(isStoreWarning)).toHaveLength(0);
+    });
+  });
 });
