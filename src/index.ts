@@ -8,5 +8,10 @@ export * from "./createBrowserClient";
 export * from "./createServerClient";
 export * from "./types";
 export * from "./utils";
+export {
+  getAuthCookieName,
+  readSessionFromCookies,
+  type CookieSession,
+} from "./session";
 export { clearAuthCookiesAtScopes } from "./clearAuthCookiesAtScopes";
 export { warnIfUsingDeprecatedAuthHelpersPackage } from "./warnDeprecatedPackage";

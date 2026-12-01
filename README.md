@@ -63,6 +63,34 @@ subsequent requests within the same navigation see a valid token. For parallel
 requests (e.g. parallel `fetch()` calls from the client), handle `null`
 sessions gracefully and retry or re-authenticate as needed.
 
+### Reading the session without a client
+
+Code that only needs to look at the stored session, for example a proxy that
+decides whether a refresh is due, can read it without creating a client:
+
+```ts
+import {
+  getAuthCookieName,
+  parseCookieHeader,
+  readSessionFromCookies,
+} from "@supabase/ssr";
+
+const session = await readSessionFromCookies(
+  () => parseCookieHeader(request.headers.get("Cookie") ?? ""),
+  { cookieName: getAuthCookieName(SUPABASE_URL) },
+);
+
+const refreshDue =
+  session?.expires_at !== undefined &&
+  session.expires_at * 1000 < Date.now() + 60_000;
+```
+
+`readSessionFromCookies` combines chunked cookies and decodes them the same way
+the clients do, and returns `null` when the cookie is absent or its chunks come
+from different writes. It never contacts Supabase Auth and never verifies the
+token, so treat the result like `getSession()` on the server: use `getClaims()`
+or `getUser()` before trusting the identity.
+
 ### React Router middleware
 
 [React Router middleware](https://reactrouter.com/how-to/middleware) is stable
