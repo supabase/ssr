@@ -6,6 +6,10 @@ import {
 } from "@supabase/supabase-js";
 
 import { applyServerStorage, createStorageFromOptions } from "./cookies";
+import {
+  createRefreshCoalescingFetch,
+  type RefreshCoalescingOptions,
+} from "./refreshCoalescing";
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
@@ -34,6 +38,21 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServerDeprecated;
     cookieEncoding?: "raw" | "base64url";
+    /**
+     * Share one Auth request between every server client in the process that
+     * refreshes the same refresh token at the same time, for example a page
+     * load whose parallel requests (prefetches, route handlers, islands) all
+     * carry the same expired session cookie. Without it, each client refreshes
+     * the token on its own and all but the first can fail or race.
+     *
+     * Callers that arrive while the refresh is in flight wait for it, and a
+     * successful response is replayed for `reuseMs` (10 seconds by default) to
+     * callers that present the same refresh token. Applies to the `fetch`
+     * passed in `global.fetch`, or the global `fetch`.
+     *
+     * @experimental
+     */
+    refreshCoalescing?: boolean | RefreshCoalescingOptions;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -111,6 +130,21 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer;
     cookieEncoding?: "raw" | "base64url";
+    /**
+     * Share one Auth request between every server client in the process that
+     * refreshes the same refresh token at the same time, for example a page
+     * load whose parallel requests (prefetches, route handlers, islands) all
+     * carry the same expired session cookie. Without it, each client refreshes
+     * the token on its own and all but the first can fail or race.
+     *
+     * Callers that arrive while the refresh is in flight wait for it, and a
+     * successful response is replayed for `reuseMs` (10 seconds by default) to
+     * callers that present the same refresh token. Applies to the `fetch`
+     * passed in `global.fetch`, or the global `fetch`.
+     *
+     * @experimental
+     */
+    refreshCoalescing?: boolean | RefreshCoalescingOptions;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -127,6 +161,21 @@ export function createServerClient<
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer | CookieMethodsServerDeprecated;
     cookieEncoding?: "raw" | "base64url";
+    /**
+     * Share one Auth request between every server client in the process that
+     * refreshes the same refresh token at the same time, for example a page
+     * load whose parallel requests (prefetches, route handlers, islands) all
+     * carry the same expired session cookie. Without it, each client refreshes
+     * the token on its own and all but the first can fail or race.
+     *
+     * Callers that arrive while the refresh is in flight wait for it, and a
+     * successful response is replayed for `reuseMs` (10 seconds by default) to
+     * callers that present the same refresh token. Applies to the `fetch`
+     * passed in `global.fetch`, or the global `fetch`.
+     *
+     * @experimental
+     */
+    refreshCoalescing?: boolean | RefreshCoalescingOptions;
   },
 ): SupabaseClient<Database, SchemaName> {
   warnIfUsingDeprecatedAuthHelpersPackage();
@@ -152,11 +201,21 @@ export function createServerClient<
       true,
     );
 
+  const refreshCoalescing = options?.refreshCoalescing;
+
   const client = createClient<Database, SchemaName>(supabaseUrl, supabaseKey, {
     // TODO: resolve type error
     ...(options as any),
     global: {
       ...options?.global,
+      ...(refreshCoalescing
+        ? {
+            fetch: createRefreshCoalescingFetch(
+              options?.global?.fetch,
+              refreshCoalescing === true ? {} : refreshCoalescing,
+            ),
+          }
+        : null),
       headers: {
         ...options?.global?.headers,
         "X-Client-Info": `supabase-ssr/${VERSION} createServerClient`,
