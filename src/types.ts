@@ -105,7 +105,16 @@ export type CookieMethodsServerDeprecated = {
   remove?: RemoveCookie;
 };
 
-/** @category Types */
+/**
+ * Cookie methods for `createServerClient` in which `setAll` is optional.
+ *
+ * Prefer {@link CookieMethodsServerReadWrite} or
+ * {@link CookieMethodsServerReadOnly}, which make leaving out `setAll` an
+ * explicit choice. Passing a value of this type to `createServerClient`
+ * without `setAll` resolves to a deprecated overload.
+ *
+ * @category Types
+ */
 export type CookieMethodsServer = {
   /**
    * If set to `tokens-only`, only the user's access and refresh tokens will be encoded in cookies. The user object will be encoded in memory if the `userStorage` option is not provided when creating the client. Unset value defaults to `user-and-tokens`.
@@ -139,4 +148,82 @@ export type CookieMethodsServer = {
    * for guidance on choosing between `getSession()`, `getUser()`, and `getClaims()`.
    */
   setAll?: SetAllCookies;
+
+  /**
+   * Declares that this client cannot write cookies. See
+   * {@link CookieMethodsServerReadOnly}.
+   */
+  readOnly?: boolean;
+};
+
+/**
+ * Cookie methods for a server client that can write cookies: a proxy or
+ * middleware, a route handler or a Server Action.
+ *
+ * @category Types
+ */
+export type CookieMethodsServerReadWrite = {
+  /**
+   * If set to `tokens-only`, only the user's access and refresh tokens will be encoded in cookies. The user object will be encoded in memory if the `userStorage` option is not provided when creating the client. Unset value defaults to `user-and-tokens`.
+   *
+   * You should keep this option the same between `createBrowserClient()` and `createServerClient()`. When set to `tokens-only` accessing the `user` property on the data returned from `getSession()` will not be possible. Use `getUser()` or preferably `getClaims()` instead.
+   *
+   * @experimental
+   */
+  encode?: "user-and-tokens" | "tokens-only";
+
+  getAll: GetAllCookies;
+
+  /**
+   * Called by the Supabase Client to write cookies to the response after a
+   * token refresh or auth state change.
+   *
+   * **IMPORTANT:** Call `await supabase.auth.getClaims()` (or `getSession()`/
+   * `getUser()`) early in your request handler — before any response is
+   * generated. If a token refresh completes after the HTTP response has
+   * already been committed, the updated session cannot be written here and
+   * will be lost, causing the next request to refresh again.
+   *
+   * **CDN and reverse proxy caching.**
+   *
+   * Token refreshes write `Set-Cookie` headers to the response. If your app is
+   * behind a CDN or reverse proxy (e.g. CloudFront, Vercel Edge, Cloudflare),
+   * set `Cache-Control: private, no-store` on routes that handle authentication
+   * (typically your middleware) to prevent these responses from being cached.
+   *
+   * See the [official server-side rendering guides](https://supabase.com/docs/guides/auth/server-side)
+   * for guidance on choosing between `getSession()`, `getUser()`, and `getClaims()`.
+   */
+  setAll: SetAllCookies;
+
+  readOnly?: false;
+};
+
+/**
+ * Cookie methods for a server client that cannot write cookies, such as one
+ * used while rendering a React Server Component.
+ *
+ * `readOnly: true` makes the choice explicit, so that a cookie store passed
+ * without `setAll` by mistake fails to compile instead. The client still
+ * refreshes an expired session when it reads it; the refreshed cookies cannot
+ * be written and are dropped with a warning, so refresh the session in a
+ * proxy or middleware that can write cookies.
+ *
+ * @category Types
+ */
+export type CookieMethodsServerReadOnly = {
+  /**
+   * If set to `tokens-only`, only the user's access and refresh tokens will be encoded in cookies. The user object will be encoded in memory if the `userStorage` option is not provided when creating the client. Unset value defaults to `user-and-tokens`.
+   *
+   * You should keep this option the same between `createBrowserClient()` and `createServerClient()`. When set to `tokens-only` accessing the `user` property on the data returned from `getSession()` will not be possible. Use `getUser()` or preferably `getClaims()` instead.
+   *
+   * @experimental
+   */
+  encode?: "user-and-tokens" | "tokens-only";
+
+  getAll: GetAllCookies;
+
+  setAll?: never;
+
+  readOnly: true;
 };

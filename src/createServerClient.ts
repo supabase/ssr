@@ -9,6 +9,8 @@ import { applyServerStorage, createStorageFromOptions } from "./cookies";
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
+  CookieMethodsServerReadOnly,
+  CookieMethodsServerReadWrite,
   CookieOptionsWithName,
 } from "./types";
 import { memoryLocalStorageAdapter } from "./utils/helpers";
@@ -61,14 +63,15 @@ export function createServerClient<
  * *Always* create a new client with this function for each server render —
  * never share a client across requests. Not all frameworks allow setting
  * cookies or response headers from pages, routes or components — in those
- * cases `setAll` can be omitted, but configure it if you can.
+ * cases pass `readOnly: true` instead of `setAll`, but configure `setAll` if
+ * you can. Leaving out `setAll` without `readOnly: true` is deprecated.
  *
  * **IMPORTANT:** If cookies cannot be set from pages or components,
  * middleware *must* handle session updates — omitting it will cause
  * significant and difficult to debug authentication issues.
  *
  * If `setAll` is not configured, the client emits a warning when it needs to
- * write cookies. This usually means one of:
+ * write cookies, and the cookies are dropped. This usually means one of:
  *
  * - A middleware client was not configured.
  * - There is a bug in your middleware.
@@ -109,6 +112,28 @@ export function createServerClient<
   supabaseKey: string,
   options: SupabaseClientOptions<SchemaName> & {
     cookieOptions?: CookieOptionsWithName;
+    cookies: CookieMethodsServerReadWrite | CookieMethodsServerReadOnly;
+    cookieEncoding?: "raw" | "base64url";
+  },
+): SupabaseClient<Database, SchemaName>;
+
+/**
+ * @deprecated Pass both `getAll` and `setAll`, or `readOnly: true` when the
+ * client cannot write cookies. Without either, refreshed tokens are silently
+ * dropped. This also catches a framework cookie store passed directly, such
+ * as `cookies: await cookies()` in Next.js, whose own `set` is never called.
+ */
+export function createServerClient<
+  Database = any,
+  SchemaName extends string & keyof Omit<Database, "__InternalSupabase"> =
+    "public" extends keyof Omit<Database, "__InternalSupabase">
+      ? "public"
+      : string & keyof Omit<Database, "__InternalSupabase">,
+>(
+  supabaseUrl: string,
+  supabaseKey: string,
+  options: SupabaseClientOptions<SchemaName> & {
+    cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer;
     cookieEncoding?: "raw" | "base64url";
   },
@@ -136,6 +161,8 @@ export function createServerClient<
       `Your project's URL and Key are required to create a Supabase client!\n\nCheck your Supabase project's API settings to find these values\n\nhttps://supabase.com/dashboard/project/_/settings/api`,
     );
   }
+
+  warnIfCookieStorePassedDirectly(options?.cookies);
 
   if (options?.auth?.storage) {
     warnOnce(
@@ -212,4 +239,30 @@ export function createServerClient<
   });
 
   return client;
+}
+
+/**
+ * Warns once when `cookies` looks like a framework cookie store passed as is
+ * (it has `getAll` and its own `set`, but no `setAll`), for example
+ * `cookies: await cookies()` in Next.js. Its `set` is never called, so
+ * refreshed tokens would be lost.
+ */
+function warnIfCookieStorePassedDirectly(cookies: unknown) {
+  if (!cookies || typeof cookies !== "object") return;
+  const methods = cookies as {
+    getAll?: unknown;
+    set?: unknown;
+    setAll?: unknown;
+    readOnly?: unknown;
+  };
+  if (
+    typeof methods.getAll === "function" &&
+    typeof methods.set === "function" &&
+    methods.setAll === undefined &&
+    methods.readOnly !== true
+  ) {
+    warnOnce(
+      "@supabase/ssr: createServerClient received a cookies object with getAll and set but no setAll, which looks like a framework cookie store passed directly. Its set method is never called, so refreshed tokens are lost. Pass { getAll, setAll } that write to the response, or add readOnly: true where cookies cannot be written.",
+    );
+  }
 }
