@@ -2,8 +2,11 @@ import { parse, serialize } from "cookie";
 
 import {
   DEFAULT_COOKIE_OPTIONS,
+  COMPACT_SESSION_PREFIX,
   combineChunks,
   createChunks,
+  decodeCompactSession,
+  encodeCompactSession,
   isBrowser,
   isChunkLike,
   stringFromBase64URL,
@@ -17,6 +20,7 @@ import type {
   CookieMethodsBrowserDeprecated,
   CookieOptions,
   CookieOptionsWithName,
+  CookieEncoding,
   GetAllCookies,
   SetAllCookies,
 } from "./types";
@@ -54,8 +58,34 @@ export function isPkceFlowIndexKey(key: string): boolean {
 }
 
 /**
- * Decodes a chunked cookie value that may carry the `base64-` prefix written
- * by this module. When the prefix is present, the underlying payload is always
+ * Encodes a storage value for a cookie with the configured encoding. With
+ * `compact`, a tokens-only session is written in the compact format and every
+ * other value (a session with the user object, a PKCE code verifier) falls
+ * back to `base64url`.
+ */
+function encodeCookieValue(value: string, cookieEncoding: CookieEncoding) {
+  if (cookieEncoding === "compact") {
+    const compact = encodeCompactSession(value);
+
+    if (compact !== null) {
+      return compact;
+    }
+  }
+
+  if (cookieEncoding === "base64url" || cookieEncoding === "compact") {
+    return BASE64_PREFIX + stringToBase64URL(value);
+  }
+
+  return value;
+}
+
+/**
+ * Decodes a chunked cookie value in any of the formats written by this module,
+ * whatever `cookieEncoding` the reader is configured with. A value with the
+ * compact tokens-only prefix is turned back into the session JSON, and a
+ * malformed one is treated as absent.
+ *
+ * When the `base64-` prefix is present, the underlying payload is always
  * JSON encoded by auth-js (`setItemAsync` runs `JSON.stringify` on every
  * write). If the decoded value cannot be parsed as JSON, the chunks are
  * mismatched (e.g. a partial cookie write left the browser holding a mix of
@@ -63,6 +93,18 @@ export function isPkceFlowIndexKey(key: string): boolean {
  * not propagate or re-save the corrupted payload.
  */
 function decodeChunkedCookieValue(value: string): string | null {
+  if (value.startsWith(COMPACT_SESSION_PREFIX)) {
+    const decoded = decodeCompactSession(value);
+
+    if (decoded === null) {
+      console.warn(
+        "@supabase/ssr: compact tokens-only cookie value is malformed, treating as absent. Cookie chunks may have been written partially across responses.",
+      );
+    }
+
+    return decoded;
+  }
+
   if (!value.startsWith(BASE64_PREFIX)) {
     return value;
   }
@@ -101,7 +143,7 @@ function decodeChunkedCookieValue(value: string): string | null {
  */
 export function createStorageFromOptions(
   options: {
-    cookieEncoding: "raw" | "base64url";
+    cookieEncoding: CookieEncoding;
     cookies?:
       | CookieMethodsBrowser
       | CookieMethodsBrowserDeprecated
@@ -286,11 +328,7 @@ export function createStorageFromOptions(
             cookieNames.filter((name) => isChunkLike(name, key)),
           );
 
-          let encoded = value;
-
-          if (cookieEncoding === "base64url") {
-            encoded = BASE64_PREFIX + stringToBase64URL(value);
-          }
+          const encoded = encodeCookieValue(value, cookieEncoding);
 
           const setCookies = createChunks(key, encoded);
 
@@ -562,7 +600,7 @@ export async function applyServerStorage(
     removedItems: { [name: string]: boolean };
   },
   options: {
-    cookieEncoding: "raw" | "base64url";
+    cookieEncoding: CookieEncoding;
     cookieOptions?: CookieOptions | null;
   },
 ) {
@@ -589,11 +627,7 @@ export async function applyServerStorage(
       cookieNames.filter((name) => isChunkLike(name, itemName)),
     );
 
-    let encoded = setItems[itemName];
-
-    if (cookieEncoding === "base64url") {
-      encoded = BASE64_PREFIX + stringToBase64URL(encoded);
-    }
+    const encoded = encodeCookieValue(setItems[itemName], cookieEncoding);
 
     const chunks = createChunks(itemName, encoded);
 

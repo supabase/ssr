@@ -8,6 +8,7 @@ import { createStorageFromOptions } from "./cookies";
 import type {
   CookieMethodsBrowser,
   CookieMethodsBrowserDeprecated,
+  CookieEncoding,
   CookieOptionsWithName,
 } from "./types";
 import { isBrowser, memoryLocalStorageAdapter } from "./utils";
@@ -56,7 +57,7 @@ export function createBrowserClient<
   options?: SupabaseClientOptions<SchemaName> & {
     cookies?: CookieMethodsBrowser;
     cookieOptions?: CookieOptionsWithName;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
     isSingleton?: boolean;
   },
 ): SupabaseClient<Database, SchemaName>;
@@ -78,7 +79,7 @@ export function createBrowserClient<
   options?: SupabaseClientOptions<SchemaName> & {
     cookies: CookieMethodsBrowserDeprecated;
     cookieOptions?: CookieOptionsWithName;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
     isSingleton?: boolean;
   },
 ): SupabaseClient<Database, SchemaName>;
@@ -95,7 +96,7 @@ export function createBrowserClient<
   options?: SupabaseClientOptions<SchemaName> & {
     cookies?: CookieMethodsBrowser | CookieMethodsBrowserDeprecated;
     cookieOptions?: CookieOptionsWithName;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
     isSingleton?: boolean;
   },
 ): SupabaseClient<Database, SchemaName> {
@@ -119,6 +120,19 @@ export function createBrowserClient<
   if (options?.auth?.storage) {
     warnOnce(
       "@supabase/ssr: createBrowserClient always manages the session via cookies, so the `auth.storage` option you passed is ignored. If you don't need the session to be readable on the server, use @supabase/supabase-js's createClient directly with your own `storage` instead.",
+    );
+  }
+
+  if (
+    options?.cookieEncoding === "compact" &&
+    !(
+      options?.cookies &&
+      "encode" in options.cookies &&
+      options.cookies.encode === "tokens-only"
+    )
+  ) {
+    warnOnce(
+      '@supabase/ssr: createBrowserClient was configured with cookieEncoding "compact" without cookies.encode "tokens-only". The compact format only applies to tokens-only sessions, so the session is written with base64url instead.',
     );
   }
 

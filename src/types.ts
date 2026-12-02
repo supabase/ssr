@@ -5,6 +5,32 @@ export type CookieOptions = Partial<SerializeOptions>;
 /** @category Types */
 export type CookieOptionsWithName = { name?: string } & CookieOptions;
 
+/**
+ * How `createBrowserClient()` and `createServerClient()` write values to
+ * cookies. Readers accept every format regardless of this option, so a client
+ * configured with `base64url` reads cookies written with `compact`, and the
+ * other way around.
+ *
+ * - `base64url` (default): the stored JSON is Base64-URL encoded and prefixed
+ *   with `base64-`.
+ * - `raw`: the stored JSON is written as-is. JSON is not a valid cookie value,
+ *   so this is not recommended.
+ * - `compact`: for use with `cookies.encode: "tokens-only"`. A tokens-only
+ *   session is written as
+ *   `tokens-v1.<access_token>~<refresh_token>~<expires_at>~<expires_in>`,
+ *   without the JSON and Base64-URL overhead, which is about a third smaller.
+ *   Every other value, such as a session that still carries the user object or
+ *   a PKCE code verifier, is written as with `base64url`.
+ *
+ *   Only versions of this library that know the compact format can read it,
+ *   and an older reader treats the cookie as a missing session. Enable it only
+ *   when every client that reads the cookies (browser and server, and other
+ *   apps that share them) runs a version that reads it.
+ *
+ * @category Types
+ */
+export type CookieEncoding = "raw" | "base64url" | "compact";
+
 /** @category Types */
 export type GetCookie = (
   name: string,
@@ -78,7 +104,7 @@ export type CookieMethodsBrowser = {
    *
    * You should keep this option the same between `createBrowserClient()` and `createServerClient()`. When set to `tokens-only` accessing the `user` property on the data returned from `getSession()` will only be possible if the user has already been stored in the separate storage. It's best to use `getClaims()` instead to avoid surprises.
    *
-   * @experimental
+   * Combine it with `cookieEncoding: "compact"` to write the tokens without the JSON and Base64-URL overhead.
    */
   encode?: "user-and-tokens" | "tokens-only";
 
@@ -112,7 +138,7 @@ export type CookieMethodsServer = {
    *
    * You should keep this option the same between `createBrowserClient()` and `createServerClient()`. When set to `tokens-only` accessing the `user` property on the data returned from `getSession()` will not be possible. Use `getUser()` or preferably `getClaims()` instead.
    *
-   * @experimental
+   * Combine it with `cookieEncoding: "compact"` to write the tokens without the JSON and Base64-URL overhead.
    */
   encode?: "user-and-tokens" | "tokens-only";
 
