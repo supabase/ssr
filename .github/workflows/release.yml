@@ -16,6 +16,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
     permissions:
       contents: write
       pull-requests: write
@@ -150,3 +153,16 @@ jobs:
             --title "v${{ steps.version.outputs.version }}" \
             --generate-notes \
             --prerelease
+
+  # Swarmia counts a successful run of this job as a production deployment.
+  # It runs only when a stable version was released from main and published to npm.
+  published:
+    needs: release
+    if: needs.release.outputs.released == 'true' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment: production
+    steps:
+      - env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: echo "Published $TAG"
