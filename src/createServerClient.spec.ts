@@ -838,4 +838,144 @@ describe("createServerClient", () => {
       expect(customStorageCalls).toEqual([]);
     });
   });
+
+  describe("compact cookie encoding", () => {
+    let warnings: any[][];
+    let warnSpy: any;
+
+    beforeEach(() => {
+      resetWarnOnceForTesting();
+      warnings = [];
+      warnSpy = vi
+        .spyOn(console, "warn")
+        .mockImplementation((...args: any[]) => {
+          warnings.push(args);
+        });
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+    });
+
+    const accessToken = (subject: string) =>
+      `eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.${stringToBase64URL(
+        JSON.stringify({ sub: subject }),
+      )}.c2lnbmF0dXJl`;
+
+    it("reads a compact tokens-only session and writes the refreshed one compactly", async () => {
+      const setCookies: {
+        name: string;
+        value: string;
+        options: CookieOptions;
+      }[] = [];
+
+      const expiresAt = Math.floor(
+        new Date("2037-01-01T00:00:00Z").getTime() / 1000.0,
+      );
+
+      const supabase = createServerClient(
+        "https://project-ref.supabase.co",
+        "anon-key",
+        {
+          cookieEncoding: "compact",
+          cookies: {
+            encode: "tokens-only",
+            getAll() {
+              return [
+                {
+                  name: "sb-project-ref-auth-token",
+                  value: `tokens-v1.${accessToken("expired")}~initialrefresh~${Math.floor(Date.now() / 1000)}~0`,
+                },
+              ];
+            },
+            setAll(cookiesToSet) {
+              setCookies.push(...cookiesToSet);
+            },
+          },
+          global: {
+            fetch: async (a: any, b?: any) => {
+              if (
+                typeof a === "string" &&
+                a.endsWith("/token?grant_type=refresh_token") &&
+                b?.method === "POST"
+              ) {
+                expect(JSON.parse(b.body)).toEqual({
+                  refresh_token: "initialrefresh",
+                });
+
+                return new Response(
+                  JSON.stringify({
+                    access_token: accessToken("refreshed"),
+                    token_type: "bearer",
+                    expires_in: 3600,
+                    expires_at: expiresAt,
+                    refresh_token: "nextrefresh",
+                    user: { id: "<user-id>" },
+                  }),
+                  {
+                    status: 200,
+                    headers: {
+                      "Content-Type": "application/json; charset=UTF-8",
+                    },
+                  },
+                );
+              }
+
+              throw new Error("Bad mock!");
+            },
+          },
+        },
+      );
+
+      const {
+        data: { session },
+        error,
+      } = await supabase.auth.getSession();
+
+      expect(error).toBeNull();
+      expect(session!.access_token).toEqual(accessToken("refreshed"));
+      expect(setCookies.map(({ name, value }) => ({ name, value }))).toEqual([
+        {
+          name: "sb-project-ref-auth-token",
+          value: `tokens-v1.${accessToken("refreshed")}~nextrefresh~${expiresAt}~3600`,
+        },
+      ]);
+      expect(warnings).toEqual([]);
+    });
+
+    it("warns when cookieEncoding is compact without encode tokens-only", () => {
+      createServerClient("https://project-ref.supabase.co", "anon-key", {
+        cookieEncoding: "compact",
+        cookies: {
+          getAll() {
+            return [];
+          },
+          setAll() {
+            // no-op
+          },
+        },
+      });
+
+      expect(
+        warnings.filter((args) => /cookieEncoding "compact"/.test(args[0])),
+      ).toHaveLength(1);
+    });
+
+    it("does not warn when cookieEncoding is compact with encode tokens-only", () => {
+      createServerClient("https://project-ref.supabase.co", "anon-key", {
+        cookieEncoding: "compact",
+        cookies: {
+          encode: "tokens-only",
+          getAll() {
+            return [];
+          },
+          setAll() {
+            // no-op
+          },
+        },
+      });
+
+      expect(warnings).toEqual([]);
+    });
+  });
 });

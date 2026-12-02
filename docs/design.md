@@ -219,6 +219,35 @@ This algorithm allows for backward and forward compatibility between versions
 0.3.0 and above including the introduction of new/different encoding
 strategies.
 
+#### Compact encoding for tokens-only sessions
+
+With `cookies.encode: "tokens-only"` the session item holds only
+`access_token`, `token_type`, `expires_in`, `expires_at` and `refresh_token`.
+The access token is a JWT, which is already Base64-URL text, so Base64-URL
+encoding the JSON around it makes the cookie about a third larger than it needs
+to be.
+
+`cookieEncoding: "compact"` (opt-in) writes such a session as:
+
+```
+tokens-v1.<access_token>~<refresh_token>~<expires_at>~<expires_in>
+```
+
+1. It is used only when the stored JSON has exactly those five keys,
+   `token_type` is `bearer`, both tokens consist of `A-Z`, `a-z`, `0-9`, `.`,
+   `_` and `-`, and both numbers are non-negative integers. Every other value,
+   such as a session with the user object or a PKCE code verifier, is written
+   with Base64-URL as above.
+2. The `tokens-v1.` prefix cannot be confused with `base64-` or with raw JSON,
+   and the version leaves room for a later format.
+3. The reader turns the value back into the session JSON. A value with the
+   prefix that does not have this exact shape (for example chunks combined from
+   different writes) is treated as absent.
+
+Readers accept every format whatever their own `cookieEncoding` is, but
+versions without this reader treat a compact cookie as a missing session, which
+is why the option is opt-in.
+
 ## SSR framework patterns
 
 All SSR frameworks today can be described as having the following patterns:

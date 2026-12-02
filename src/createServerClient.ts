@@ -9,6 +9,7 @@ import { applyServerStorage, createStorageFromOptions } from "./cookies";
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
+  CookieEncoding,
   CookieOptionsWithName,
 } from "./types";
 import { memoryLocalStorageAdapter } from "./utils/helpers";
@@ -33,7 +34,7 @@ export function createServerClient<
   options: SupabaseClientOptions<SchemaName> & {
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServerDeprecated;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -110,7 +111,7 @@ export function createServerClient<
   options: SupabaseClientOptions<SchemaName> & {
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
   },
 ): SupabaseClient<Database, SchemaName>;
 
@@ -126,7 +127,7 @@ export function createServerClient<
   options: SupabaseClientOptions<SchemaName> & {
     cookieOptions?: CookieOptionsWithName;
     cookies: CookieMethodsServer | CookieMethodsServerDeprecated;
-    cookieEncoding?: "raw" | "base64url";
+    cookieEncoding?: CookieEncoding;
   },
 ): SupabaseClient<Database, SchemaName> {
   warnIfUsingDeprecatedAuthHelpersPackage();
@@ -140,6 +141,19 @@ export function createServerClient<
   if (options?.auth?.storage) {
     warnOnce(
       "@supabase/ssr: createServerClient always manages the session via cookies, so the `auth.storage` option you passed is ignored. If you want to source the session from somewhere other than the request cookies, use @supabase/supabase-js's createClient directly with your own `storage` instead.",
+    );
+  }
+
+  if (
+    options?.cookieEncoding === "compact" &&
+    !(
+      options?.cookies &&
+      "encode" in options.cookies &&
+      options.cookies.encode === "tokens-only"
+    )
+  ) {
+    warnOnce(
+      '@supabase/ssr: createServerClient was configured with cookieEncoding "compact" without cookies.encode "tokens-only". The compact format only applies to tokens-only sessions, so the session is written with base64url instead.',
     );
   }
 

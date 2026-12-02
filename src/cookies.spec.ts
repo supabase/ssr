@@ -1902,3 +1902,307 @@ describe("host-only also-clear when cookieOptions.domain is set", () => {
     });
   });
 });
+
+describe("compact cookie encoding for tokens-only sessions", () => {
+  let warnings: any[][];
+  let warnSpy: any;
+
+  beforeEach(() => {
+    warnings = [];
+    warnSpy = vi.spyOn(console, "warn").mockImplementation((...args: any[]) => {
+      warnings.push(args);
+    });
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  // A JWT-shaped token (three base64url segments) of exactly `length` chars.
+  const makeAccessToken = (length: number) => {
+    const header = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9";
+    const signature = "c2lnbmF0dXJlLWJ5dGVzLXNpZ25hdHVyZS1ieXRlcw";
+    const payloadLength = length - header.length - signature.length - 2;
+
+    return `${header}.${"x".repeat(payloadLength)}.${signature}`;
+  };
+
+  const makeSession = (accessTokenLength: number) =>
+    JSON.stringify({
+      access_token: makeAccessToken(accessTokenLength),
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: 2114380800,
+      refresh_token: "y2kbn6dk5drs",
+    });
+
+  const writeWithServerStorage = async (
+    cookieEncoding: "raw" | "base64url" | "compact",
+    items: { [key: string]: string },
+  ) => {
+    const setCookies: { name: string; value: string }[] = [];
+
+    await applyServerStorage(
+      {
+        getAll: async () => [],
+        setAll: async (cookies) => {
+          setCookies.push(
+            ...cookies.map(({ name, value }) => ({ name, value })),
+          );
+        },
+        setItems: items,
+        removedItems: {},
+      },
+      { cookieEncoding },
+    );
+
+    return setCookies;
+  };
+
+  const readWithServerStorage = async (
+    cookieEncoding: "raw" | "base64url" | "compact",
+    cookies: { name: string; value: string }[],
+    key = "storage-key",
+  ) => {
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding,
+        cookies: {
+          getAll: async () => cookies,
+          setAll: async () => {},
+        },
+      },
+      true,
+    );
+
+    return storage.getItem(key);
+  };
+
+  it("writes a tokens-only session without JSON or Base64-URL and reads it back", async () => {
+    const session = makeSession(798);
+
+    const setCookies = await writeWithServerStorage("compact", {
+      "storage-key": session,
+    });
+
+    expect(setCookies).toHaveLength(1);
+    expect(setCookies[0].name).toEqual("storage-key");
+    expect(setCookies[0].value).toMatch(/^tokens-v1\./);
+    expect(setCookies[0].value).toEqual(
+      `tokens-v1.${makeAccessToken(798)}~y2kbn6dk5drs~2114380800~3600`,
+    );
+
+    const value = await readWithServerStorage("compact", setCookies);
+
+    expect(JSON.parse(value!)).toEqual(JSON.parse(session));
+    expect(warnings).toEqual([]);
+  });
+
+  it("is about a third smaller than base64url", async () => {
+    for (const accessTokenLength of [798, 2251]) {
+      const session = makeSession(accessTokenLength);
+
+      const [base64url] = await writeWithServerStorage("base64url", {
+        "storage-key": session,
+      });
+      const [compact] = await writeWithServerStorage("compact", {
+        "storage-key": session,
+      });
+
+      expect(compact.value.length).toBeLessThan(base64url.value.length * 0.8);
+    }
+  });
+
+  it("keeps a session in one cookie that base64url splits into two", async () => {
+    const session = makeSession(2400);
+
+    const base64url = await writeWithServerStorage("base64url", {
+      "storage-key": session,
+    });
+    const compact = await writeWithServerStorage("compact", {
+      "storage-key": session,
+    });
+
+    expect(base64url.map(({ name }) => name)).toEqual([
+      "storage-key.0",
+      "storage-key.1",
+    ]);
+    expect(compact.map(({ name }) => name)).toEqual(["storage-key"]);
+  });
+
+  it("chunks at the same threshold as other encodings and reads chunks back", async () => {
+    // Length of the compact value without the access token.
+    const overhead =
+      "tokens-v1.".length + "~y2kbn6dk5drs~2114380800~3600".length;
+
+    const atLimit = makeSession(MAX_CHUNK_SIZE - overhead);
+    const overLimit = makeSession(MAX_CHUNK_SIZE - overhead + 1);
+    const twoChunksFull = makeSession(MAX_CHUNK_SIZE * 2 - overhead);
+    const threeChunks = makeSession(MAX_CHUNK_SIZE * 2 - overhead + 1);
+
+    const atLimitCookies = await writeWithServerStorage("compact", {
+      "storage-key": atLimit,
+    });
+    expect(atLimitCookies.map(({ name }) => name)).toEqual(["storage-key"]);
+    expect(atLimitCookies[0].value.length).toEqual(MAX_CHUNK_SIZE);
+
+    const overLimitCookies = await writeWithServerStorage("compact", {
+      "storage-key": overLimit,
+    });
+    expect(overLimitCookies.map(({ name }) => name)).toEqual([
+      "storage-key.0",
+      "storage-key.1",
+    ]);
+    expect(overLimitCookies[1].value.length).toEqual(1);
+
+    const twoChunksCookies = await writeWithServerStorage("compact", {
+      "storage-key": twoChunksFull,
+    });
+    expect(twoChunksCookies.map(({ name }) => name)).toEqual([
+      "storage-key.0",
+      "storage-key.1",
+    ]);
+
+    const threeChunksCookies = await writeWithServerStorage("compact", {
+      "storage-key": threeChunks,
+    });
+    expect(threeChunksCookies.map(({ name }) => name)).toEqual([
+      "storage-key.0",
+      "storage-key.1",
+      "storage-key.2",
+    ]);
+
+    for (const [session, cookies] of [
+      [atLimit, atLimitCookies],
+      [overLimit, overLimitCookies],
+      [twoChunksFull, twoChunksCookies],
+      [threeChunks, threeChunksCookies],
+    ] as const) {
+      const value = await readWithServerStorage("compact", [...cookies]);
+      expect(JSON.parse(value!)).toEqual(JSON.parse(session));
+    }
+
+    expect(warnings).toEqual([]);
+  });
+
+  it("falls back to base64url for values that are not tokens-only sessions", async () => {
+    const sessionWithUser = JSON.stringify({
+      ...JSON.parse(makeSession(798)),
+      user: { id: "user-id" },
+    });
+    const codeVerifier = JSON.stringify("code-verifier-value");
+
+    const setCookies = await writeWithServerStorage("compact", {
+      "storage-key": sessionWithUser,
+      "storage-key-code-verifier": codeVerifier,
+    });
+
+    expect(setCookies).toEqual([
+      {
+        name: "storage-key",
+        value: "base64-" + stringToBase64URL(sessionWithUser),
+      },
+      {
+        name: "storage-key-code-verifier",
+        value: "base64-" + stringToBase64URL(codeVerifier),
+      },
+    ]);
+  });
+
+  it.each(["raw", "base64url"] as const)(
+    "is read by a client configured with cookieEncoding %s",
+    async (readerEncoding) => {
+      const session = makeSession(798);
+
+      const setCookies = await writeWithServerStorage("compact", {
+        "storage-key": session,
+      });
+
+      const value = await readWithServerStorage(readerEncoding, setCookies);
+
+      expect(JSON.parse(value!)).toEqual(JSON.parse(session));
+    },
+  );
+
+  it.each(["raw", "base64url"] as const)(
+    "reads legacy values written with cookieEncoding %s",
+    async (writerEncoding) => {
+      const session = makeSession(2400);
+
+      const setCookies = await writeWithServerStorage(writerEncoding, {
+        "storage-key": session,
+      });
+
+      const value = await readWithServerStorage("compact", setCookies);
+
+      expect(value).toEqual(session);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it("returns null and warns when compact chunks are combined with chunks of another write", async () => {
+    // A partial write while switching from base64url to compact: the new
+    // compact chunk 0 next to the stale base64url chunk 1.
+    const session = makeSession(4000);
+
+    const compact = await writeWithServerStorage("compact", {
+      "storage-key": session,
+    });
+    const base64url = await writeWithServerStorage("base64url", {
+      "storage-key": session,
+    });
+
+    const value = await readWithServerStorage("compact", [
+      compact[0],
+      base64url[1],
+    ]);
+
+    expect(value).toBeNull();
+    expect(warnings.length).toEqual(1);
+    expect(warnings[0][0]).toMatch(/compact tokens-only cookie value/);
+  });
+
+  it("writes and reads compact values with the browser storage", async () => {
+    const cookies: { [name: string]: string } = {};
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "compact",
+        cookies: {
+          getAll: async () =>
+            Object.keys(cookies).map((name) => ({
+              name,
+              value: cookies[name],
+            })),
+          setAll: async (setCookies) => {
+            setCookies.forEach(({ name, value }) => {
+              if (value) {
+                cookies[name] = value;
+              } else {
+                delete cookies[name];
+              }
+            });
+          },
+        },
+      },
+      false,
+    );
+
+    const large = makeSession(4000);
+    await storage.setItem("storage-key", large);
+
+    expect(Object.keys(cookies)).toEqual(["storage-key.0", "storage-key.1"]);
+    expect(cookies["storage-key.0"]).toMatch(/^tokens-v1\./);
+    expect(JSON.parse((await storage.getItem("storage-key"))!)).toEqual(
+      JSON.parse(large),
+    );
+
+    const small = makeSession(798);
+    await storage.setItem("storage-key", small);
+
+    expect(Object.keys(cookies)).toEqual(["storage-key"]);
+    expect(JSON.parse((await storage.getItem("storage-key"))!)).toEqual(
+      JSON.parse(small),
+    );
+  });
+});
