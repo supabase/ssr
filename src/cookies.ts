@@ -6,9 +6,9 @@ import {
   createChunks,
   isBrowser,
   isChunkLike,
-  stringFromBase64URL,
   stringToBase64URL,
 } from "./utils";
+import { decodeBase64URL } from "./utils/decodeBase64URL";
 
 import type {
   CookieMethodsServer,
@@ -70,7 +70,7 @@ function decodeChunkedCookieValue(value: string): string | null {
   let decoded: string;
 
   try {
-    decoded = stringFromBase64URL(value.substring(BASE64_PREFIX.length));
+    decoded = decodeBase64URL(value.substring(BASE64_PREFIX.length));
   } catch (error) {
     console.warn(
       "@supabase/ssr: could not base64url-decode chunked cookie value, treating as absent. Cookie chunks may have been written partially across responses.",
@@ -415,6 +415,13 @@ export function createStorageFromOptions(
   const originalSetAll = setAll;
   let hasSentHeaders = false;
 
+  // The last cookie value decoded for each item, so that reading the same,
+  // unchanged cookies again does not base64url-decode and JSON-validate them
+  // again. auth-js reads the session on every getSession() and before every
+  // request to the Data, Storage and Functions APIs. The cookies are still
+  // read on every call, so a changed cookie is always seen.
+  const decodedItems: { [key: string]: { raw: string; decoded: string } } = {};
+
   setAll = async (setCookies, headers) => {
     const shouldSendHeaders =
       !hasSentHeaders && Object.keys(headers).length > 0;
@@ -475,7 +482,19 @@ export function createStorageFromOptions(
           return chunkedCookie;
         }
 
-        return decodeChunkedCookieValue(chunkedCookie);
+        const lastDecoded = decodedItems[key];
+
+        if (lastDecoded && lastDecoded.raw === chunkedCookie) {
+          return lastDecoded.decoded;
+        }
+
+        const decoded = decodeChunkedCookieValue(chunkedCookie);
+
+        if (decoded !== null) {
+          decodedItems[key] = { raw: chunkedCookie, decoded };
+        }
+
+        return decoded;
       },
       setItem: async (key: string, value: string) => {
         // We don't have an `onAuthStateChange` event that can let us know that

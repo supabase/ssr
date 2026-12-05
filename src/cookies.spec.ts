@@ -1902,3 +1902,115 @@ describe("host-only also-clear when cookieOptions.domain is set", () => {
     });
   });
 });
+
+describe("server storage getItem decoding", () => {
+  const encode = (value: unknown) =>
+    "base64-" + stringToBase64URL(JSON.stringify(value));
+
+  const createServerStorage = (
+    getAll: () => { name: string; value: string }[],
+  ) =>
+    createStorageFromOptions(
+      { cookieEncoding: "base64url", cookies: { getAll, setAll: () => {} } },
+      true,
+    ).storage;
+
+  it("decodes an unchanged cookie once and still reads the cookies on every call", async () => {
+    let getAllCalls = 0;
+    const session = { access_token: "a", refresh_token: "r" };
+    const storage = createServerStorage(() => {
+      getAllCalls += 1;
+      return [{ name: "storage-key", value: encode(session) }];
+    });
+
+    const parse = vi.spyOn(JSON, "parse");
+
+    try {
+      const first = await storage.getItem("storage-key");
+      const second = await storage.getItem("storage-key");
+      const third = await storage.getItem("storage-key");
+
+      expect(first).toEqual(JSON.stringify(session));
+      expect(second).toEqual(first);
+      expect(third).toEqual(first);
+      expect(getAllCalls).toEqual(3);
+      // one validation of the decoded value, not one per read
+      expect(parse).toHaveBeenCalledTimes(1);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it("decodes again when the cookie value changes, also across chunks", async () => {
+    let cookies = [{ name: "storage-key", value: encode({ version: 1 }) }];
+    const storage = createServerStorage(() => cookies);
+
+    expect(await storage.getItem("storage-key")).toEqual(
+      JSON.stringify({ version: 1 }),
+    );
+
+    const next = encode({ version: 2, padding: "x".repeat(20) });
+    cookies = [
+      { name: "storage-key.0", value: next.slice(0, 20) },
+      { name: "storage-key.1", value: next.slice(20) },
+    ];
+
+    expect(await storage.getItem("storage-key")).toEqual(
+      JSON.stringify({ version: 2, padding: "x".repeat(20) }),
+    );
+
+    cookies = [];
+
+    expect(await storage.getItem("storage-key")).toBeNull();
+  });
+
+  it("keeps a separate decoded value per item", async () => {
+    const storage = createServerStorage(() => [
+      { name: "first-key", value: encode({ item: "first" }) },
+      { name: "second-key", value: encode({ item: "second" }) },
+    ]);
+
+    for (let i = 0; i < 2; i += 1) {
+      expect(await storage.getItem("first-key")).toEqual(
+        JSON.stringify({ item: "first" }),
+      );
+      expect(await storage.getItem("second-key")).toEqual(
+        JSON.stringify({ item: "second" }),
+      );
+    }
+  });
+
+  it("does not remember a cookie that failed to decode", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const storage = createServerStorage(() => [
+      { name: "storage-key", value: "base64-" + stringToBase64URL("{oops") },
+    ]);
+
+    try {
+      expect(await storage.getItem("storage-key")).toBeNull();
+      expect(await storage.getItem("storage-key")).toBeNull();
+      // warned on both reads, as before
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("returns a value written through setItem over the decoded cookie", async () => {
+    const storage = createServerStorage(() => [
+      { name: "storage-key", value: encode({ version: 1 }) },
+    ]);
+
+    expect(await storage.getItem("storage-key")).toEqual(
+      JSON.stringify({ version: 1 }),
+    );
+
+    await storage.setItem("storage-key", JSON.stringify({ version: 2 }));
+    expect(await storage.getItem("storage-key")).toEqual(
+      JSON.stringify({ version: 2 }),
+    );
+
+    await storage.removeItem("storage-key");
+    expect(await storage.getItem("storage-key")).toBeNull();
+  });
+});
