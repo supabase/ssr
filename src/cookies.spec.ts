@@ -14,6 +14,7 @@ import {
   isPkceFlowIndexKey,
   isPkceVerifierSlotKey,
 } from "./cookies";
+import { resetWarnOnceForTesting } from "./warnOnce";
 
 describe("createStorageFromOptions in browser without cookie methods", () => {
   beforeEach(() => {
@@ -1900,5 +1901,87 @@ describe("host-only also-clear when cookieOptions.domain is set", () => {
         },
       ]);
     });
+  });
+});
+
+describe("large cookie warning", () => {
+  let warnings: any[][];
+  let warnSpy: any;
+
+  beforeEach(() => {
+    resetWarnOnceForTesting();
+    warnings = [];
+    warnSpy = vi.spyOn(console, "warn").mockImplementation((...args: any[]) => {
+      warnings.push(args);
+    });
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  const apply = (setItems: { [name: string]: string }) =>
+    applyServerStorage(
+      {
+        getAll: async () => [],
+        setAll: async () => {},
+        setItems,
+        removedItems: {},
+      },
+      { cookieEncoding: "raw" },
+    );
+
+  it("applyServerStorage warns once when an item is written in chunks above 8192 bytes", async () => {
+    await apply({ "storage-key": "x".repeat(9000) });
+    await apply({ "storage-key": "y".repeat(12000) });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0][0]).toMatch(
+      /the auth cookie "storage-key" is larger than 8192 bytes/,
+    );
+  });
+
+  it("applyServerStorage warns per item name", async () => {
+    await apply({
+      "first-key": "x".repeat(9000),
+      "second-key": "x".repeat(9000),
+    });
+
+    expect(warnings).toHaveLength(2);
+  });
+
+  it("applyServerStorage does not warn for a single cookie or for chunks below the threshold", async () => {
+    await apply({ "storage-key": "x".repeat(MAX_CHUNK_SIZE) });
+    // two chunks, about 6.4 KB
+    await apply({ "storage-key": "x".repeat(MAX_CHUNK_SIZE * 2) });
+
+    expect(warnings).toHaveLength(0);
+  });
+
+  it("counts the encoded size, which is what goes over the wire", async () => {
+    // 3000 characters that each take 3 bytes once URI-encoded
+    await apply({ "storage-key": "€".repeat(1000) });
+
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("the browser storage warns once when an item is written in chunks above 8192 bytes", async () => {
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookies: {
+          getAll: async () => [],
+          setAll: async () => {},
+        },
+      },
+      false,
+    );
+
+    await storage.setItem("storage-key", "x".repeat(2000));
+    expect(warnings).toHaveLength(0);
+
+    await storage.setItem("storage-key", "x".repeat(9000));
+    await storage.setItem("storage-key", "x".repeat(9000));
+    expect(warnings).toHaveLength(1);
   });
 });

@@ -10,6 +10,8 @@ import {
   stringToBase64URL,
 } from "./utils";
 
+import { warnOnce } from "./warnOnce";
+
 import type {
   CookieMethodsServer,
   CookieMethodsServerDeprecated,
@@ -51,6 +53,43 @@ const PKCE_FLOW_INDEX_SUFFIX = "-flows-code-verifier";
  */
 export function isPkceFlowIndexKey(key: string): boolean {
   return key.endsWith(PKCE_FLOW_INDEX_SUFFIX);
+}
+
+/**
+ * Size in bytes of one stored item, summed over its chunks, above which a
+ * warning is logged. Cookies travel in the request headers of every request,
+ * and servers cap those: Node.js rejects a request whose headers exceed 16 KB
+ * with a 431 by default. Half of that leaves room for the other cookies and
+ * headers.
+ */
+const LARGE_COOKIE_WARNING_BYTES = 8192;
+
+/**
+ * Warns once per item name when the chunks about to be written for it add up
+ * to more than {@link LARGE_COOKIE_WARNING_BYTES}. Chunking has no upper
+ * limit, so without this a session that has grown too large is only noticed
+ * when a server starts rejecting the requests that carry it.
+ */
+function warnIfCookieIsLarge(
+  key: string,
+  chunks: { name: string; value: string }[],
+) {
+  if (chunks.length < 2) {
+    // a single cookie is at most MAX_CHUNK_SIZE, well below the threshold
+    return;
+  }
+
+  const size = chunks.reduce(
+    (total, { name, value }) =>
+      total + name.length + 1 + encodeURIComponent(value).length,
+    0,
+  );
+
+  if (size > LARGE_COOKIE_WARNING_BYTES) {
+    warnOnce(
+      `@supabase/ssr: the auth cookie "${key}" is larger than ${LARGE_COOKIE_WARNING_BYTES} bytes across its chunks. It is sent with every request, and servers limit the size of request headers (Node.js rejects more than 16 KB with a 431 by default), so requests can start to fail. Reduce what the session carries (custom claims, user metadata, provider tokens), or set cookies.encode to "tokens-only" on both clients to keep the user object out of the cookie.`,
+    );
+  }
 }
 
 /**
@@ -293,6 +332,8 @@ export function createStorageFromOptions(
           }
 
           const setCookies = createChunks(key, encoded);
+
+          warnIfCookieIsLarge(key, setCookies);
 
           setCookies.forEach(({ name }) => {
             removeCookies.delete(name);
@@ -596,6 +637,8 @@ export async function applyServerStorage(
     }
 
     const chunks = createChunks(itemName, encoded);
+
+    warnIfCookieIsLarge(itemName, chunks);
 
     chunks.forEach((chunk) => {
       removeExistingCookiesForItem.delete(chunk.name);
