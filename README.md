@@ -63,6 +63,56 @@ subsequent requests within the same navigation see a valid token. For parallel
 requests (e.g. parallel `fetch()` calls from the client), handle `null`
 sessions gracefully and retry or re-authenticate as needed.
 
+### Reading the session after the response has started
+
+A server client refreshes an expired session the first time it reads it:
+on `getSession()`, on `getClaims()` without a token, and before the first
+request to the Data, Storage or Functions APIs. The refresh uses up the
+refresh token, and the new one reaches the browser only if `setAll` can still
+add cookies to the response. Once the response headers are sent it cannot,
+and the framework may not tell you. The refreshed session then exists only in
+that client's memory, the browser keeps a refresh token that has already been
+used, and a later refresh with it can fail and sign the user out.
+
+In Next.js this happens when the first read of the session is:
+
+- inside [`after()`](https://nextjs.org/docs/app/api-reference/functions/after)
+  in a Route Handler. The cookie store accepts the write without an error and
+  the response has no `Set-Cookie` header.
+- inside the body of a streamed `Response`, after the Route Handler has
+  returned. Same result.
+- inside a `"use cache: private"` function, or a Server Component. Here
+  `cookies().set()` throws, and the `try`/`catch` in the guide's `setAll`
+  swallows the error.
+
+Read the session once while the response can still be written, and use the
+same client afterwards. The later reads get the refreshed session from the
+client's memory and do not refresh again:
+
+```ts
+// app/api/report/route.ts
+import { after } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+
+export async function POST() {
+  const supabase = await createClient();
+
+  // Refreshes if needed, while the cookies can still be written.
+  const { data } = await supabase.auth.getClaims();
+
+  after(async () => {
+    // Same client: no second refresh.
+    await supabase.from("audit_log").insert({ user_id: data?.claims.sub });
+  });
+
+  return Response.json({ ok: true });
+}
+```
+
+Where nothing can write cookies at all (Server Components and private
+caches), let the proxy or middleware refresh the session before the render
+reads it.
+
 ### React Router middleware
 
 [React Router middleware](https://reactrouter.com/how-to/middleware) is stable
