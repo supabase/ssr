@@ -2,7 +2,17 @@ import type { SerializeOptions } from "cookie";
 
 /** @category Types */
 export type CookieOptions = Partial<SerializeOptions>;
-/** @category Types */
+/**
+ * Options applied to the cookies the client writes.
+ *
+ * `maxAge` (in seconds) is the lifetime of the auth cookies. It defaults to
+ * 400 days, the longest lifetime browsers accept, so that the cookie outlives
+ * the session. Set a shorter `maxAge` only if the user should be signed out
+ * when they do not return within that time: the cookie is written again with
+ * a fresh `maxAge` whenever the session is refreshed.
+ *
+ * @category Types
+ */
 export type CookieOptionsWithName = { name?: string } & CookieOptions;
 
 /** @category Types */
