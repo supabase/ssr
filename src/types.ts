@@ -126,7 +126,14 @@ export type CookieMethodsServer = {
    * `getUser()`) early in your request handler — before any response is
    * generated. If a token refresh completes after the HTTP response has
    * already been committed, the updated session cannot be written here and
-   * will be lost, causing the next request to refresh again.
+   * will be lost: the refresh token in the browser has then already been
+   * used, so the next request refreshes again and that refresh can fail.
+   *
+   * The framework may accept the late write without an error. In Next.js
+   * that is the case inside `after()` and inside a streamed response body
+   * once the Route Handler has returned. Reading the session once before the
+   * response, and using the same client afterwards, avoids it: later reads
+   * reuse the refreshed session.
    *
    * **CDN and reverse proxy caching.**
    *
