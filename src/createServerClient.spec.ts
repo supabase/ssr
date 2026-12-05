@@ -838,4 +838,71 @@ describe("createServerClient", () => {
       expect(customStorageCalls).toEqual([]);
     });
   });
+
+  describe("cookies object with both get and getAll", () => {
+    const sessionCookie = {
+      name: "sb-project-ref-auth-token",
+      value:
+        "base64-" +
+        stringToBase64URL(
+          JSON.stringify({
+            token_type: "bearer",
+            access_token: "<valid-access-token>",
+            refresh_token: "<valid-refresh-token>",
+            expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
+            expires_in: 5 * 60,
+            user: {
+              id: "<valid-user-id>",
+            },
+          }),
+        ),
+    };
+
+    // The shape of a framework cookie store, e.g. Next.js `await cookies()`:
+    // `get` returns a cookie object, not the string value.
+    class FrameworkCookieStore {
+      getCalls = 0;
+
+      getAll() {
+        return [sessionCookie];
+      }
+      get(name: string) {
+        this.getCalls += 1;
+        return name === sessionCookie.name ? sessionCookie : undefined;
+      }
+      set() {
+        throw new Error("Should not be called");
+      }
+      delete() {
+        throw new Error("Should not be called");
+      }
+    }
+
+    it("reads the session through getAll when a framework cookie store is passed directly", async () => {
+      const store = new FrameworkCookieStore();
+
+      const supabase = createServerClient(
+        "https://project-ref.supabase.co",
+        "anon-key",
+        {
+          cookies: store as any,
+          global: {
+            fetch: async () => {
+              throw new Error("Should not be called");
+            },
+          },
+        },
+      );
+
+      const {
+        data: { session },
+        error,
+      } = await supabase.auth.getSession();
+
+      expect(error).toBeNull();
+      expect(session).not.toBeNull();
+      expect(session!.user.id).toEqual("<valid-user-id>");
+      expect(store.getCalls).toEqual(0);
+    });
+  });
 });

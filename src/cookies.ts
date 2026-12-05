@@ -141,7 +141,21 @@ export function createStorageFromOptions(
   };
 
   if (cookies) {
-    if ("get" in cookies) {
+    // An object can carry both the deprecated `get` and `getAll`, for example
+    // a framework cookie store passed as is (the Next.js store has `get`,
+    // `getAll`, `set` and `delete`). `getAll` wins in that case: such a `get`
+    // usually returns a cookie object and not the string value the deprecated
+    // methods are typed with, which made a signed-in request read as signed
+    // out. The deprecated methods are still used when they are all there is,
+    // or when the object has the complete `set` and `remove` pair and no
+    // `setAll`, so a store that could write keeps writing.
+    const hasCompleteDeprecatedWriters =
+      "set" in cookies && "remove" in cookies && !("setAll" in cookies);
+    const useDeprecatedMethods =
+      "get" in cookies &&
+      (!("getAll" in cookies) || hasCompleteDeprecatedWriters);
+
+    if (useDeprecatedMethods && "get" in cookies) {
       // Just get is not enough, because the client needs to see what cookies
       // are already set and unset them if necessary. To attempt to fix this
       // behavior for most use cases, we pass "hints" which is the keys of the

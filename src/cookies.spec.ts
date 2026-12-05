@@ -872,6 +872,142 @@ describe("createStorageFromOptions for createServerClient", () => {
     });
   });
 
+  describe("cookies with both get and getAll", () => {
+    it("should read through getAll, including chunks past the first five", async () => {
+      const getNames: string[] = [];
+      const chunks = Array.from({ length: 7 }, (_, i) => ({
+        name: `storage-key.${i}`,
+        value: `${i}`,
+      }));
+
+      const { storage } = createStorageFromOptions(
+        {
+          cookieEncoding: "raw", // to help test readability
+          cookies: {
+            get: (name: string) => {
+              getNames.push(name);
+              // a framework store returns the cookie object, not its value
+              return chunks.find((chunk) => chunk.name === name) as any;
+            },
+            getAll: () => chunks,
+          } as any,
+        },
+        true,
+      );
+
+      const value = await storage.getItem("storage-key");
+
+      expect(value).toEqual("0123456");
+      expect(getNames).toEqual([]);
+    });
+
+    it("should write through setAll when get, getAll and setAll are all configured", async () => {
+      const setAllCalls: { name: string; value: string }[][] = [];
+
+      const { setAll } = createStorageFromOptions(
+        {
+          cookieEncoding: "raw",
+          cookies: {
+            get: () => {
+              throw new Error("Should not be called");
+            },
+            set: () => {
+              throw new Error("Should not be called");
+            },
+            remove: () => {
+              throw new Error("Should not be called");
+            },
+            getAll: () => [],
+            setAll: (cookiesToSet: { name: string; value: string }[]) => {
+              setAllCalls.push(
+                cookiesToSet.map(({ name, value }) => ({ name, value })),
+              );
+            },
+          } as any,
+        },
+        true,
+      );
+
+      await setAll(
+        [{ name: "a", value: "b", options: { ...DEFAULT_COOKIE_OPTIONS } }],
+        {},
+      );
+
+      expect(setAllCalls).toEqual([[{ name: "a", value: "b" }]]);
+    });
+
+    it("should warn about the missing setAll when the object cannot write", async () => {
+      const warnings: any[][] = [];
+      const warnSpy = vi
+        .spyOn(console, "warn")
+        .mockImplementation((...args: any[]) => {
+          warnings.push(args);
+        });
+
+      try {
+        const { setAll } = createStorageFromOptions(
+          {
+            cookieEncoding: "raw",
+            cookies: {
+              get: () => undefined,
+              getAll: () => [],
+              // `set` without `remove`, as on the Next.js cookie store
+              set: () => {
+                throw new Error("Should not be called");
+              },
+            } as any,
+          },
+          true,
+        );
+
+        await setAll(
+          [{ name: "a", value: "b", options: { ...DEFAULT_COOKIE_OPTIONS } }],
+          {},
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0][0]).toMatch(/without the setAll cookie method/);
+    });
+
+    it("should keep using get, set and remove when all three are configured and setAll is not", async () => {
+      const getNames: string[] = [];
+      const setCalls: { name: string; value: string }[] = [];
+
+      const { storage, setAll } = createStorageFromOptions(
+        {
+          cookieEncoding: "raw",
+          cookies: {
+            get: (name: string) => {
+              getNames.push(name);
+              return name === "storage-key" ? "value" : null;
+            },
+            set: (name: string, value: string) => {
+              setCalls.push({ name, value });
+            },
+            remove: () => {},
+            getAll: () => {
+              throw new Error("Should not be called");
+            },
+          } as any,
+        },
+        true,
+      );
+
+      expect(await storage.getItem("storage-key")).toEqual("value");
+      expect(getNames[0]).toEqual("storage-key");
+
+      await setAll(
+        [{ name: "a", value: "b", options: { ...DEFAULT_COOKIE_OPTIONS } }],
+        {},
+      );
+
+      expect(setCalls).toEqual([{ name: "a", value: "b" }]);
+    });
+  });
+
   describe("setAll when using set, remove", () => {
     it("should call set and remove depending on the values sent to setAll", async () => {
       const setCalls: { name: string; value: string }[] = [];
