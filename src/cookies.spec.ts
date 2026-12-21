@@ -1902,3 +1902,65 @@ describe("host-only also-clear when cookieOptions.domain is set", () => {
     });
   });
 });
+
+
+describe("cookieOptions.maxAge", () => {
+  it("respects a configured maxAge in the browser storage client", async () => {
+    const setAllCalls: {
+      name: string;
+      value: string;
+      options: CookieOptions;
+    }[] = [];
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookieOptions: { maxAge: 3600 },
+        cookies: {
+          getAll: async () => [],
+          setAll: async (setCookies) => {
+            setAllCalls.push(...setCookies);
+          },
+        },
+      },
+      false,
+    );
+
+    await storage.setItem("storage-key", "value");
+
+    expect(setAllCalls).toHaveLength(1);
+    expect(setAllCalls[0].options.maxAge).toBe(3600);
+  });
+
+  it("respects a configured maxAge in the server storage client", async () => {
+    const setAllCalls: {
+      name: string;
+      value: string;
+      options: CookieOptions;
+    }[][] = [];
+
+    const { storage, getAll, setAll, setItems, removedItems } =
+      createStorageFromOptions(
+        {
+          cookieEncoding: "raw",
+          cookieOptions: { maxAge: 3600 },
+          cookies: {
+            getAll: async () => [],
+            setAll: async (setCookies) => {
+              setAllCalls.push(setCookies);
+            },
+          },
+        },
+        true,
+      );
+
+    await storage.setItem("storage-key", "value");
+    await applyServerStorage(
+      { getAll, setAll, setItems, removedItems },
+      { cookieEncoding: "raw", cookieOptions: { maxAge: 3600 } },
+    );
+
+    expect(setAllCalls).toHaveLength(1);
+    expect(setAllCalls[0][0].options.maxAge).toBe(3600);
+  });
+});
