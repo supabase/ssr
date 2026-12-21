@@ -306,7 +306,7 @@ export function createStorageFromOptions(
           const setCookieOptions = {
             ...DEFAULT_COOKIE_OPTIONS,
             ...options?.cookieOptions,
-            maxAge: DEFAULT_COOKIE_OPTIONS.maxAge,
+            maxAge: options?.cookieOptions?.maxAge ?? DEFAULT_COOKIE_OPTIONS.maxAge,
           };
 
           // the NextJS cookieStore API can get confused if the `name` from
@@ -620,7 +620,7 @@ export async function applyServerStorage(
   const setCookieOptions = {
     ...DEFAULT_COOKIE_OPTIONS,
     ...cookieOptions,
-    maxAge: DEFAULT_COOKIE_OPTIONS.maxAge,
+    maxAge: options?.cookieOptions?.maxAge ?? DEFAULT_COOKIE_OPTIONS.maxAge,
   };
 
   // the NextJS cookieStore API can get confused if the `name` from
