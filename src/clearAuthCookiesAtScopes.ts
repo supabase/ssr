@@ -1,5 +1,9 @@
 import type { CookieOptions, GetAllCookies, SetAllCookies } from "./types";
-import { DEFAULT_COOKIE_OPTIONS, isChunkLike } from "./utils";
+import {
+  AUTH_COOKIE_CACHE_HEADERS,
+  DEFAULT_COOKIE_OPTIONS,
+  isChunkLike,
+} from "./utils";
 
 /**
  * One-shot helper to clear Supabase auth cookies at one or more explicit
@@ -75,5 +79,5 @@ export async function clearAuthCookiesAtScopes(input: {
     }));
   });
 
-  await setAll(toSet, {});
+  await setAll(toSet, AUTH_COOKIE_CACHE_HEADERS);
 }
