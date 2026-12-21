@@ -15,6 +15,60 @@ import {
   isPkceVerifierSlotKey,
 } from "./cookies";
 
+describe("createStorageFromOptions cookie method selection", () => {
+  it("prefers getAll when both get and getAll are available", async () => {
+    const get = vi.fn(async () => ({
+      name: "storage-key",
+      value: "incorrect-value",
+    }));
+    const getAll = vi.fn(async () => [
+      { name: "storage-key", value: "correct-value" },
+    ]);
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookies: {
+          get,
+          getAll,
+          setAll: async () => {},
+        } as any,
+      },
+      true,
+    );
+
+    await expect(storage.getItem("storage-key")).resolves.toBe("correct-value");
+    expect(get).not.toHaveBeenCalled();
+    expect(getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the deprecated path when get, set, and remove are provided without setAll", async () => {
+    const get = vi.fn(async (name: string) =>
+      name === "storage-key" ? "legacy-value" : undefined,
+    );
+    const getAll = vi.fn(async () => [
+      { name: "storage-key", value: "getAll-value" },
+    ]);
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookies: {
+          get,
+          getAll,
+          set: async () => {},
+          remove: async () => {},
+        } as any,
+      },
+      true,
+    );
+
+    await expect(storage.getItem("storage-key")).resolves.toBe("legacy-value");
+    expect(get).toHaveBeenCalled();
+    expect(getAll).not.toHaveBeenCalled();
+  });
+});
+
 describe("createStorageFromOptions in browser without cookie methods", () => {
   beforeEach(() => {
     const cookies: { [name: string]: { value: string; options: string[] } } =
