@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_COOKIE_OPTIONS } from "./utils";
+import { AUTH_COOKIE_CACHE_HEADERS, DEFAULT_COOKIE_OPTIONS } from "./utils";
 import { CookieOptions } from "./types";
 
 import { clearAuthCookiesAtScopes } from "./clearAuthCookiesAtScopes";
@@ -34,6 +34,21 @@ describe("clearAuthCookiesAtScopes", () => {
     });
 
     expect(setAllCalls).toEqual([]);
+  });
+
+  it("sends no-store cache headers when clearing auth cookies", async () => {
+    let receivedHeaders: Record<string, string> | undefined;
+
+    await clearAuthCookiesAtScopes({
+      getAll: async () => [{ name: "storage-key", value: "value" }],
+      setAll: async (_setCookies, headers) => {
+        receivedHeaders = headers;
+      },
+      storageKey: "storage-key",
+      scopes: [{ domain: ".example.com" }],
+    });
+
+    expect(receivedHeaders).toEqual(AUTH_COOKIE_CACHE_HEADERS);
   });
 
   it("emits one Set-Cookie per chunk × scope", async () => {
