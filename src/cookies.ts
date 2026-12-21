@@ -141,7 +141,12 @@ export function createStorageFromOptions(
   };
 
   if (cookies) {
-    if ("get" in cookies) {
+    if (
+      "get" in cookies &&
+      (!("getAll" in cookies) ||
+        (("set" in cookies && "remove" in cookies) &&
+          !("setAll" in cookies)))
+    ) {
       // Just get is not enough, because the client needs to see what cookies
       // are already set and unset them if necessary. To attempt to fix this
       // behavior for most use cases, we pass "hints" which is the keys of the
