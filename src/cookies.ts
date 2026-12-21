@@ -1,6 +1,7 @@
 import { parse, serialize } from "cookie";
 
 import {
+  AUTH_COOKIE_CACHE_HEADERS,
   DEFAULT_COOKIE_OPTIONS,
   combineChunks,
   createChunks,
@@ -662,11 +663,6 @@ export async function applyServerStorage(
         options: setCookieOptions,
       })),
     ],
-    {
-      "Cache-Control":
-        "private, no-cache, no-store, must-revalidate, max-age=0",
-      Expires: "0",
-      Pragma: "no-cache",
-    },
+    AUTH_COOKIE_CACHE_HEADERS,
   );
 }
