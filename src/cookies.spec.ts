@@ -1902,3 +1902,114 @@ describe("host-only also-clear when cookieOptions.domain is set", () => {
     });
   });
 });
+
+describe("cookieOptions.maxAge", () => {
+  type SetCall = { name: string; value: string; options: CookieOptions };
+
+  const applyWith = async (cookieOptions?: CookieOptions) => {
+    const setAllCalls: SetCall[] = [];
+
+    await applyServerStorage(
+      {
+        getAll: async () => [{ name: "removed-key", value: "old" }],
+        setAll: async (setCookies) => {
+          setAllCalls.push(...setCookies);
+        },
+        setItems: { "storage-key": "value" },
+        removedItems: { "removed-key": true },
+      },
+      { cookieEncoding: "raw", cookieOptions },
+    );
+
+    return setAllCalls;
+  };
+
+  it("applyServerStorage sets cookies with the configured maxAge", async () => {
+    expect(await applyWith({ maxAge: 3600 })).toEqual([
+      {
+        name: "removed-key",
+        value: "",
+        options: { ...DEFAULT_COOKIE_OPTIONS, maxAge: 0 },
+      },
+      {
+        name: "storage-key",
+        value: "value",
+        options: { ...DEFAULT_COOKIE_OPTIONS, maxAge: 3600 },
+      },
+    ]);
+  });
+
+  it("applyServerStorage keeps the 400 day default when maxAge is not configured", async () => {
+    for (const cookieOptions of [
+      undefined,
+      {},
+      { maxAge: undefined },
+      { sameSite: "strict" as const },
+    ]) {
+      const calls = await applyWith(cookieOptions);
+
+      expect(calls[1].name).toEqual("storage-key");
+      expect(calls[1].options.maxAge).toEqual(400 * 24 * 60 * 60);
+    }
+  });
+
+  it("the browser storage sets cookies with the configured maxAge and removes stale chunks with maxAge 0", async () => {
+    const setAllCalls: SetCall[] = [];
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookieOptions: { maxAge: 3600 },
+        cookies: {
+          getAll: async () => [{ name: "storage-key.4", value: "stale-chunk" }],
+          setAll: async (setCookies) => {
+            setAllCalls.push(...setCookies);
+          },
+        },
+      },
+      false,
+    );
+
+    await storage.setItem("storage-key", "new-value");
+
+    expect(setAllCalls).toEqual([
+      {
+        name: "storage-key.4",
+        value: "",
+        options: { ...DEFAULT_COOKIE_OPTIONS, maxAge: 0 },
+      },
+      {
+        name: "storage-key",
+        value: "new-value",
+        options: { ...DEFAULT_COOKIE_OPTIONS, maxAge: 3600 },
+      },
+    ]);
+  });
+
+  it("the browser storage keeps the 400 day default when maxAge is not configured", async () => {
+    const setAllCalls: SetCall[] = [];
+
+    const { storage } = createStorageFromOptions(
+      {
+        cookieEncoding: "raw",
+        cookies: {
+          getAll: async () => [],
+          setAll: async (setCookies) => {
+            setAllCalls.push(...setCookies);
+          },
+        },
+      },
+      false,
+    );
+
+    await storage.setItem("storage-key", "new-value");
+
+    expect(setAllCalls).toEqual([
+      {
+        name: "storage-key",
+        value: "new-value",
+        options: { ...DEFAULT_COOKIE_OPTIONS },
+      },
+    ]);
+  });
+});

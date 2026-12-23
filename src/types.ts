@@ -2,7 +2,21 @@ import type { SerializeOptions } from "cookie";
 
 /** @category Types */
 export type CookieOptions = Partial<SerializeOptions>;
-/** @category Types */
+/**
+ * Options applied to the cookies the client writes.
+ *
+ * `maxAge` (in seconds) is the lifetime of the auth cookies. It defaults to
+ * 400 days, the longest lifetime browsers accept, so that the cookie outlives
+ * the session. The cookie is written again only when the session is
+ * refreshed, shortly before the access token expires, and not on every
+ * request. Keep `maxAge` at or above the access token lifetime (1 hour by
+ * default), otherwise active users are signed out too.
+ *
+ * It also applies to the PKCE code verifier cookie, so a very short `maxAge`
+ * breaks email links that are opened after it has passed.
+ *
+ * @category Types
+ */
 export type CookieOptionsWithName = { name?: string } & CookieOptions;
 
 /** @category Types */
