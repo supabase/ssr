@@ -155,9 +155,18 @@ To write to the database, you have to use the `Set-Cookie` header, which is
 like the `INSERT` or `UPDATE` commands.
 
 Since the Supabase Auth library uses cookies only to store the session, the
-`Max-Age` option of a cookie (as a chunk or otherwise) must be set to a very
-high number. This ensures that the browser will always send the value to the
-server, and not "delete it."
+`Max-Age` option of a cookie (as a chunk or otherwise) is set to a very high
+number by default (400 days). This ensures that the browser will always send the
+value to the server, and not "delete it."
+
+You can set a shorter lifetime with `cookieOptions.maxAge`. The browser then
+deletes the session when it has not been written again within that time. This is
+not an exact inactivity timeout: cookies are written again only when the session
+is refreshed, shortly before the access token expires, and not on every request.
+Keep `maxAge` at or above the access token lifetime (1 hour by default),
+otherwise active users are signed out too. The option also applies to the PKCE
+code verifier cookie, so a very short value breaks email links that are opened
+after it has passed.
 
 Conversely, when a cookie is **removed** the `Max-Age` option should be set to
 `0`. This is equivalent to a `DELETE` command. This is **extremely important**

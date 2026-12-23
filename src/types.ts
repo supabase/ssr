@@ -7,9 +7,13 @@ export type CookieOptions = Partial<SerializeOptions>;
  *
  * `maxAge` (in seconds) is the lifetime of the auth cookies. It defaults to
  * 400 days, the longest lifetime browsers accept, so that the cookie outlives
- * the session. Set a shorter `maxAge` only if the user should be signed out
- * when they do not return within that time: the cookie is written again with
- * a fresh `maxAge` whenever the session is refreshed.
+ * the session. The cookie is written again only when the session is
+ * refreshed, shortly before the access token expires, and not on every
+ * request. Keep `maxAge` at or above the access token lifetime (1 hour by
+ * default), otherwise active users are signed out too.
+ *
+ * It also applies to the PKCE code verifier cookie, so a very short `maxAge`
+ * breaks email links that are opened after it has passed.
  *
  * @category Types
  */
