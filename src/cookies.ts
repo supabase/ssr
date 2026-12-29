@@ -433,11 +433,17 @@ export function createStorageFromOptions(
   // persist the changes *at once* when appropriate (usually only when
   // the TOKEN_REFRESHED, USER_UPDATED or SIGNED_OUT events are fired by
   // the Supabase Auth client).
+  // Names this client has already written to the response during the current
+  // request. `getAll` only sees the incoming request cookies, so without this a
+  // removal for a cookie written earlier in the same request is dropped.
+  const writtenCookieNames = new Set<string>();
+
   return {
     getAll,
     setAll,
     setItems,
     removedItems,
+    writtenCookieNames,
     storage: {
       // to signal to the libraries that these cookies are
       // coming from a server environment and their value
@@ -491,6 +497,7 @@ export function createStorageFromOptions(
               setItems: { [key]: value },
               // pretend that nothing was removed
               removedItems: {},
+              writtenCookieNames,
             },
             {
               cookieOptions: options?.cookieOptions ?? null,
@@ -529,6 +536,7 @@ export function createStorageFromOptions(
               setItems: {},
               // pretend only that this verifier key was removed
               removedItems: { [key]: true },
+              writtenCookieNames,
             },
             {
               cookieOptions: options?.cookieOptions ?? null,
@@ -555,11 +563,19 @@ export async function applyServerStorage(
     setAll,
     setItems,
     removedItems,
+    writtenCookieNames,
   }: {
     getAll: (keyHints: string[]) => ReturnType<GetAllCookies>;
     setAll: SetAllCookies;
     setItems: { [name: string]: string };
     removedItems: { [name: string]: boolean };
+    /**
+     * Cookie names this client has already written to the response during this
+     * request. A cookie written earlier in the request is not in `getAll`, so
+     * its removal would otherwise be skipped and the value would survive in the
+     * outgoing response.
+     */
+    writtenCookieNames?: Set<string>;
   },
   options: {
     cookieEncoding: "raw" | "base64url";
@@ -578,9 +594,14 @@ export async function applyServerStorage(
     allCookies?.map(({ name, value }) => [name, value]) || [],
   );
 
+  const knownCookieNames = [
+    ...cookieNames,
+    ...(writtenCookieNames ? [...writtenCookieNames] : []),
+  ];
+
   const removeCookies: string[] = Object.keys(removedItems).flatMap(
     (itemName) => {
-      return cookieNames.filter((name) => isChunkLike(name, itemName));
+      return knownCookieNames.filter((name) => isChunkLike(name, itemName));
     },
   );
 
@@ -608,8 +629,11 @@ export async function applyServerStorage(
   const setCookiesToWrite = setCookies.filter(
     ({ name, value }) => currentByName.get(name) !== value,
   );
-  const removeCookiesToWrite = removeCookies.filter((name) =>
-    currentByName.has(name),
+  for (const { name } of setCookiesToWrite) {
+    writtenCookieNames?.add(name);
+  }
+  const removeCookiesToWrite = removeCookies.filter(
+    (name) => currentByName.has(name) || writtenCookieNames?.has(name),
   );
 
   const removeCookieOptions = {

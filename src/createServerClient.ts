@@ -143,7 +143,7 @@ export function createServerClient<
     );
   }
 
-  const { storage, getAll, setAll, setItems, removedItems } =
+  const { storage, getAll, setAll, setItems, removedItems, writtenCookieNames } =
     createStorageFromOptions(
       {
         ...options,
@@ -202,7 +202,7 @@ export function createServerClient<
         event === "MFA_CHALLENGE_VERIFIED")
     ) {
       await applyServerStorage(
-        { getAll, setAll, setItems, removedItems },
+        { getAll, setAll, setItems, removedItems, writtenCookieNames },
         {
           cookieOptions: options?.cookieOptions ?? null,
           cookieEncoding: options?.cookieEncoding ?? "base64url",
