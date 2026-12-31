@@ -1,3 +1,4 @@
+import { AUTH_CACHE_HEADERS } from "./cacheHeaders";
 import type { CookieOptions, GetAllCookies, SetAllCookies } from "./types";
 import { DEFAULT_COOKIE_OPTIONS, isChunkLike } from "./utils";
 
@@ -16,6 +17,11 @@ import { DEFAULT_COOKIE_OPTIONS, isChunkLike } from "./utils";
  * For the common host-only -> parent-domain migration, this helper is not
  * required: `signOut` already clears the host-only counterpart automatically
  * when `cookieOptions.domain` is set on the current client.
+ *
+ * `setAll` also receives the cache-prevention headers described in
+ * {@link SetAllCookies}. A server client used for the same response can pass
+ * them too, so if your framework rejects setting a header twice (SvelteKit's
+ * `event.setHeaders`), skip the ones that are already set.
  *
  * @example
  *   // After migrating from `.foo.com` to `.bar.com`:
@@ -75,5 +81,5 @@ export async function clearAuthCookiesAtScopes(input: {
     }));
   });
 
-  await setAll(toSet, {});
+  await setAll(toSet, { ...AUTH_CACHE_HEADERS });
 }
