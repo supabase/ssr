@@ -103,6 +103,34 @@ describe("clearAuthCookiesAtScopes", () => {
     ]);
   });
 
+  it("passes cache-prevention headers to setAll", async () => {
+    const setAllHeaders: Record<string, string>[] = [];
+
+    const clear = () =>
+      clearAuthCookiesAtScopes({
+        getAll: async () => [{ name: "storage-key", value: "value" }],
+        setAll: async (_setCookies, headers) => {
+          setAllHeaders.push({ ...headers });
+          // a caller changing its copy must not affect later calls
+          delete headers["Cache-Control"];
+        },
+        storageKey: "storage-key",
+        scopes: [{ domain: ".foo.com" }, { domain: ".bar.com" }],
+      });
+
+    await clear();
+    await clear();
+
+    const expectedHeaders = {
+      "Cache-Control":
+        "private, no-cache, no-store, must-revalidate, max-age=0",
+      Expires: "0",
+      Pragma: "no-cache",
+    };
+
+    expect(setAllHeaders).toEqual([expectedHeaders, expectedHeaders]);
+  });
+
   it("strips name from cookieOptions to avoid NextJS cookieStore confusion", async () => {
     const setAllCalls: {
       name: string;
